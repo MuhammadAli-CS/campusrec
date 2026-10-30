@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampusRec</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">CampusRec <span class="pill">Cornell</span></div>
+    <div class="status" id="status">Loading…</div>
+    <button class="ghost" id="refresh" title="Pull the latest events from every source">Refresh events</button>
+  </header>
+
+  <main>
+    <section id="onboarding" class="card onboarding" hidden>
+      <h1>Never miss an event you'd actually go to.</h1>
+      <p class="muted">We pull every public event from the university calendar and CampusGroups, then rank them for you.</p>
+      <label>Your name <input id="ob-name" maxlength="80" placeholder="Big Red Bear"></label>
+      <div class="label">What are you into?</div>
+      <div class="chips" id="ob-chips"></div>
+      <label>Anything else? <input id="ob-extra" placeholder="e.g. robotics, jazz, Korean food, consulting"></label>
+      <button class="primary" id="ob-start">Show my events</button>
+    </section>
+
+    <div id="app" hidden>
+      <nav class="tabs">
+        <button class="tab active" data-tab="feed">For you</button>
+        <button class="tab" data-tab="plans">My plans</button>
+        <button class="tab" data-tab="search">Search</button>
+        <button class="tab" data-tab="settings">Profile &amp; calendar</button>
+      </nav>
+
+      <section data-panel="feed">
+        <div class="toolbar">
+          <label>Next
+            <select id="days">
+              <option value="3">3 days</option>
+              <option value="7" selected>7 days</option>
+              <option value="14">14 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="hide-conflicts"> Hide events that clash with my calendar</label>
+        </div>
+        <div id="feed" class="list"></div>
+      </section>
+
+      <section data-panel="plans" hidden>
+        <div id="plans" class="list"></div>
+      </section>
+
+      <section data-panel="search" hidden>
+        <div class="toolbar"><input id="q" type="search" placeholder="Search titles, clubs, topics…"></div>
+        <div id="results" class="list"></div>
+      </section>
+
+      <section data-panel="settings" hidden>
+        <div class="card">
+          <h2>Interests</h2>
+          <div class="chips" id="set-chips"></div>
+          <label>Free text <textarea id="set-interests" rows="3"></textarea></label>
+          <button class="primary" id="save-interests">Save interests</button>
+        </div>
+        <div class="card">
+          <h2>Calendar</h2>
+          <p class="muted">Paste your calendar's private iCal link so we can flag clashes with classes and plans.
+            Google Calendar: Settings → your calendar → <em>Integrate calendar</em> → <em>Secret address in iCal format</em>.
+            We only store start/end times and titles.</p>
+          <label>iCal link <input id="cal-url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
+          <div class="row">
+            <button class="primary" id="cal-connect">Connect</button>
+            <label class="file">…or upload .ics <input type="file" id="cal-file" accept=".ics,text/calendar"></label>
+            <button class="ghost" id="cal-disconnect">Disconnect</button>
+          </div>
+          <div class="muted" id="cal-status"></div>
+        </div>
+        <div class="card">
+          <h2>Club emails</h2>
+          <p class="muted">Lots of club events only go out on listservs. Forward them here and we'll pull the events out.
+            They're only shown to you.</p>
+          <div id="inbox-setup"></div>
+          <label>Paste an announcement email (the full source, or just the text)
+            <textarea id="email-raw" rows="6" placeholder="Subject: [AI Club] Intro to LLMs workshop&#10;&#10;Join us this Thursday 6-8pm in Gates G01. Free pizza!"></textarea></label>
+          <button class="primary" id="email-submit">Find events</button>
+          <div class="email-log" id="email-log"></div>
+        </div>
+        <div class="card">
+          <h2>Account</h2>
+          <button class="ghost" id="signout">Start over as a new user</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
