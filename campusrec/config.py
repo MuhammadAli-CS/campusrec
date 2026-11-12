@@ -13,6 +13,21 @@ CAMPUSGROUPS_ICS = "https://cornell.campusgroups.com/ical/cornell/ical_cornell.i
 # How far ahead we ingest and recommend.
 HORIZON_DAYS = int(os.environ.get("CAMPUSREC_HORIZON_DAYS", "45"))
 
+# Where the app lives, for links in emails.
+APP_URL = os.environ.get("CAMPUSREC_APP_URL", "http://localhost:8000")
+
+# Background jobs (campusrec/scheduler.py).
+SCHEDULER_ENABLED = os.environ.get("CAMPUSREC_SCHEDULER", "on").lower() not in ("0", "off", "false")
+INGEST_EVERY_HOURS = float(os.environ.get("CAMPUSREC_INGEST_EVERY_HOURS", "3"))
+
+# Outgoing mail for the weekly digest.
+SMTP_HOST = os.environ.get("CAMPUSREC_SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("CAMPUSREC_SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("CAMPUSREC_SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("CAMPUSREC_SMTP_PASSWORD", "")
+SMTP_STARTTLS = os.environ.get("CAMPUSREC_SMTP_STARTTLS", "on").lower() not in ("0", "off", "false")
+SMTP_FROM = os.environ.get("CAMPUSREC_SMTP_FROM", SMTP_USER or "campusrec@localhost")
+
 # Club email ingestion. Students forward listservs to events+<token>@domain (plus-addressing).
 INBOX_ADDRESS = os.environ.get("CAMPUSREC_INBOX_ADDRESS", "")
 INBOUND_SECRET = os.environ.get("CAMPUSREC_INBOUND_SECRET", "")

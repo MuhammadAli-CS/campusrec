@@ -6,4 +6,6 @@ numpy>=1.26
 python-dateutil>=2.9
 tzdata>=2024.1
 anthropic>=0.116
+jinja2>=3.1
+sentence-transformers>=3.0   # optional: semantic matching; ~90MB model download on first run
 pytest>=8

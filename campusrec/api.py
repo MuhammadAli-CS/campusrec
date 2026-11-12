@@ -1,22 +1,29 @@
 """HTTP API + static web app. Run: uvicorn campusrec.api:app --reload"""
 import hmac
+import json
+import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import calendar_sync, config, db, emails, ingest, recommender
+from . import calendar_sync, config, db, digest, emails, embeddings, export, ingest, recommender, scheduler
+from .taxonomy import TOPICS
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.connect().close()  # create schema
+    # Load the embedding model off the request path; first recommendation would otherwise take ~10s.
+    threading.Thread(target=embeddings.available, daemon=True).start()
+    scheduler.start()
     yield
+    scheduler.stop()
 
 
 app = FastAPI(title="CampusRec", lifespan=lifespan)
@@ -39,6 +46,8 @@ class UserIn(BaseModel):
 class UserPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     interests: str | None = Field(default=None, max_length=2000)
+    email: str | None = Field(default=None, max_length=200)
+    digest_enabled: bool | None = None
 
 
 class CalendarIn(BaseModel):
@@ -84,7 +93,31 @@ def status(conn=Depends(get_conn)):
         "SELECT source, COUNT(*) AS n FROM events WHERE end > ? GROUP BY source", (db.iso(db.utcnow()),))}
     runs = [dict(r) for r in conn.execute(
         "SELECT source, MAX(ran_at) AS ran_at, count, error FROM ingest_runs GROUP BY source")]
-    return {"upcoming_events": counts, "last_runs": runs}
+    return {"upcoming_events": counts, "last_runs": runs, "semantic_matching": embeddings.available(),
+            "scheduler": {**scheduler.state, "enabled": config.SCHEDULER_ENABLED},
+            "digest_email_configured": bool(config.SMTP_HOST)}
+
+
+@app.get("/api/topics")
+def list_topics(conn=Depends(get_conn)):
+    """Canonical topics with how many upcoming events carry each."""
+    counts = {t: 0 for t in TOPICS}
+    for (topics,) in conn.execute("SELECT topics FROM events WHERE end > ? AND is_private = 0",
+                                  (db.iso(db.utcnow()),)):
+        for t in json.loads(topics or "[]"):
+            if t in counts:
+                counts[t] += 1
+    return [{"topic": t, "count": n} for t, n in counts.items()]
+
+
+@app.get("/api/events/{event_id}.ics")
+def event_ics(event_id: str, conn=Depends(get_conn)):
+    row = conn.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Event not found")
+    body = export.event_to_ics([db.row_to_event(row)])
+    return Response(body, media_type="text/calendar",
+                    headers={"Content-Disposition": f'attachment; filename="{event_id.replace(":", "-")}.ics"'})
 
 
 @app.post("/api/ingest")
@@ -104,7 +137,7 @@ def search_events(q: str = "", days: int = 14, limit: int = 50, user_id: int | N
         params += [f"%{term}%"] * 4
     sql += " ORDER BY start LIMIT ?"
     params.append(min(limit, 200))
-    return [db.row_to_event(r) for r in conn.execute(sql, params)]
+    return _with_calendar_links([db.row_to_event(r) for r in conn.execute(sql, params)])
 
 
 @app.post("/api/users")
@@ -125,6 +158,12 @@ def get_user(user_id: int, conn=Depends(get_conn)):
 def update_user(user_id: int, body: UserPatch, conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     fields = body.model_dump(exclude_none=True)
+    if "email" in fields:
+        fields["email"] = fields["email"].strip()
+        if fields["email"] and ("@" not in fields["email"] or " " in fields["email"]):
+            raise HTTPException(400, "That doesn't look like an email address")
+    if "digest_enabled" in fields:
+        fields["digest_enabled"] = int(fields["digest_enabled"])
     if fields:
         with conn:
             conn.execute(f"UPDATE users SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?",
@@ -157,18 +196,42 @@ def disconnect_calendar(user_id: int, conn=Depends(get_conn)):
     return {"busy_blocks": 0}
 
 
+def _with_calendar_links(events: list[dict]) -> list[dict]:
+    for e in events:
+        e["google_calendar_url"] = export.google_calendar_url(e)
+        e["ics_url"] = f"/api/events/{e['id']}.ics"
+    return events
+
+
 @app.get("/api/users/{user_id}/recommendations")
 def recommendations(user_id: int, days: int = 14, limit: int = 30, include_private: bool = False,
-                    conn=Depends(get_conn)):
+                    topics: list[str] = Query(default=[]), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
-    return recommender.recommend(conn, user_id, days=max(1, min(days, config.HORIZON_DAYS)),
-                                 limit=max(1, min(limit, 100)), include_private=include_private)
+    recs = recommender.recommend(conn, user_id, days=max(1, min(days, config.HORIZON_DAYS)),
+                                 limit=max(1, min(limit, 100)), include_private=include_private,
+                                 topics=[t for t in topics if t in TOPICS] or None)
+    return _with_calendar_links(recs)
 
 
 @app.get("/api/users/{user_id}/plans")
 def plans(user_id: int, conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
-    return recommender.plans(conn, user_id)
+    return _with_calendar_links(recommender.plans(conn, user_id))
+
+
+@app.get("/api/users/{user_id}/digest", response_class=HTMLResponse)
+def digest_preview(user_id: int, conn=Depends(get_conn)):
+    """The weekly email as it would be sent right now."""
+    _user_or_404(conn, user_id)
+    return digest.build(conn, user_id)["html"]
+
+
+@app.get("/api/users/{user_id}/plans.ics")
+def plans_ics(user_id: int, conn=Depends(get_conn)):
+    """Everything they're going to, as one calendar file (subscribe to this URL)."""
+    user = _user_or_404(conn, user_id)
+    body = export.event_to_ics(recommender.plans(conn, user_id), calendar_name=f"CampusRec: {user['name']}")
+    return Response(body, media_type="text/calendar")
 
 
 @app.post("/api/users/{user_id}/feedback")

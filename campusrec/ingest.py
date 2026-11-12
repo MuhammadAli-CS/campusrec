@@ -4,7 +4,7 @@ import sqlite3
 
 import httpx
 
-from . import config, db
+from . import config, db, embeddings
 from .sources import campusgroups, localist
 
 log = logging.getLogger(__name__)
@@ -68,6 +68,9 @@ def run(conn: sqlite3.Connection | None = None, sources: list[str] | None = None
                 conn.execute("INSERT INTO ingest_runs VALUES (?, ?, ?, ?)",
                              (name, db.iso(db.utcnow()), count, error))
     results["duplicates_removed"] = drop_cross_posted_duplicates(conn)
+    # Embed new events now so the first recommendation request after an ingest isn't slow.
+    upcoming = [db.row_to_event(r) for r in conn.execute("SELECT * FROM events WHERE end > ?", (db.iso(db.utcnow()),))]
+    results["embedded"] = embeddings.warm_cache(conn, upcoming)
     return results
 
 

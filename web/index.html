@@ -44,10 +44,12 @@
           </label>
           <label class="check"><input type="checkbox" id="hide-conflicts"> Hide events that clash with my calendar</label>
         </div>
+        <div class="chips small" id="topic-filter"></div>
         <div id="feed" class="list"></div>
       </section>
 
       <section data-panel="plans" hidden>
+        <p class="muted small-note">Subscribe to <a id="plans-ics" href="#">your plans as a calendar feed</a> to see them in Google Calendar or Apple Calendar.</p>
         <div id="plans" class="list"></div>
       </section>
 
@@ -75,6 +77,17 @@
             <button class="ghost" id="cal-disconnect">Disconnect</button>
           </div>
           <div class="muted" id="cal-status"></div>
+        </div>
+        <div class="card">
+          <h2>Weekly digest</h2>
+          <p class="muted">Every Sunday evening: what you're going to and the week's best picks, in your inbox.
+            <a id="digest-preview" href="#" target="_blank" rel="noopener">Preview this week's</a>.</p>
+          <label>Email <input id="set-email" type="email" placeholder="netid@cornell.edu"></label>
+          <label class="check"><input type="checkbox" id="set-digest"> Send me the weekly digest</label>
+          <div class="row" style="margin-top:10px">
+            <button class="primary" id="save-digest">Save</button>
+            <span class="muted" id="digest-status"></span>
+          </div>
         </div>
         <div class="card">
           <h2>Club emails</h2>

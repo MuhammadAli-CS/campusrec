@@ -116,7 +116,10 @@ function eventCard(e, { onChange } = {}) {
           + (e.conflicts.length > 2 ? ` and ${e.conflicts.length - 2} more` : "")) : null,
       el("div", { class: "actions" },
         act("interested", "★ Interested"), act("going", "✓ Going"),
-        act("attended", "Went"), act("dismissed", "✕ Not for me")),
+        act("attended", "Went"), act("dismissed", "✕ Not for me"),
+        el("span", { class: "cal" },
+          el("a", { href: e.google_calendar_url, target: "_blank", rel: "noopener", title: "Add to Google Calendar" }, "Google Cal"),
+          el("a", { href: e.ics_url, title: "Download .ics for Apple/Outlook" }, ".ics"))),
     ),
   );
 }
@@ -127,11 +130,26 @@ function renderList(container, events, emptyMsg, opts) {
 
 /* ---------- panels ---------- */
 
+state.topicFilter = new Set();
+
+async function loadTopicFilter() {
+  const topics = (await api("/api/topics")).filter((t) => t.count > 0);
+  $("#topic-filter").replaceChildren(...topics.map((t) => el("button", {
+    class: "chip" + (state.topicFilter.has(t.topic) ? " on" : ""), type: "button",
+    onclick: (ev) => {
+      state.topicFilter.has(t.topic) ? state.topicFilter.delete(t.topic) : state.topicFilter.add(t.topic);
+      ev.currentTarget.classList.toggle("on");
+      loadFeed();
+    },
+  }, t.topic, el("span", { class: "n" }, String(t.count)))));
+}
+
 async function loadFeed() {
   const feed = $("#feed");
   feed.replaceChildren(el("div", { class: "empty" }, "Ranking events for you…"));
   try {
-    let recs = await api(`/api/users/${state.userId}/recommendations?days=${$("#days").value}&limit=40`);
+    const topicQs = [...state.topicFilter].map((t) => `&topics=${encodeURIComponent(t)}`).join("");
+    let recs = await api(`/api/users/${state.userId}/recommendations?days=${$("#days").value}&limit=40${topicQs}`);
     if ($("#hide-conflicts").checked) recs = recs.filter((e) => !e.conflicts.length);
     renderList(feed, recs, "No upcoming events found. Try a longer range or refresh events.", {
       onChange: (e, kind) => { if (kind === "dismissed" || kind === "going") loadFeed(); },
@@ -140,6 +158,7 @@ async function loadFeed() {
 }
 
 async function loadPlans() {
+  $("#plans-ics").href = `/api/users/${state.userId}/plans.ics`;
   const plans = await api(`/api/users/${state.userId}/plans`);
   renderList($("#plans"), plans, "Nothing planned yet. Tap “✓ Going” on an event to add it here.", { onChange: loadPlans });
 }
@@ -161,6 +180,11 @@ function loadSettings() {
     ? `Connected — ${state.user.busy_blocks} busy blocks imported.` : "No calendar connected.";
   renderInboxSetup();
   loadEmailLog();
+  $("#set-email").value = state.user.email || "";
+  $("#set-digest").checked = !!state.user.digest_enabled;
+  $("#digest-preview").href = `/api/users/${state.userId}/digest`;
+  $("#digest-status").textContent = state.digestConfigured === false
+    ? "This server can't send email yet; the preview still works." : "";
 }
 
 function renderInboxSetup() {
@@ -193,6 +217,7 @@ function showTab(name) {
 async function loadStatus() {
   try {
     const s = await api("/api/status");
+    state.digestConfigured = s.digest_email_configured;
     const total = Object.values(s.upcoming_events).reduce((a, b) => a + b, 0);
     const last = s.last_runs.map((r) => r.ran_at).sort().pop();
     $("#status").textContent = total
@@ -233,6 +258,7 @@ async function start() {
 
 function openApp() {
   $("#app").hidden = false;
+  loadTopicFilter();
   showTab("feed");
 }
 
@@ -288,6 +314,15 @@ $("#cal-disconnect").addEventListener("click", async () => {
   await refreshUser();
   loadSettings();
 });
+$("#save-digest").addEventListener("click", async () => {
+  try {
+    state.user = await api(`/api/users/${state.userId}`, {
+      method: "PATCH", body: { email: $("#set-email").value, digest_enabled: $("#set-digest").checked },
+    });
+    toast(state.user.digest_enabled ? "You're on the weekly digest." : "Saved.");
+  } catch (err) { toast(err.message); }
+});
+
 $("#email-submit").addEventListener("click", async (ev) => {
   const raw = $("#email-raw").value.trim();
   if (!raw) return;

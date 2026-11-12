@@ -63,15 +63,44 @@ classifier declines an email, the API retries it on another model inside the sam
 
 ## How recommendations work (`campusrec/recommender.py`)
 
-1. Each upcoming event becomes a TF-IDF vector of its title, organizer, categories and description.
-2. A student's taste vector = their stated interests (with synonym expansion, so "free food"
-   matches "pizza", "boba", "refreshments") + events marked Interested / Going / Went − events dismissed.
-3. Score = cosine similarity + a boost for organizers they've liked + a small bonus for sooner events.
-4. Events from a club whose listserv they're on get a boost ("From your mailing lists").
-5. Events that overlap their calendar (or other events they're going to) are flagged and their score is halved.
-6. Repeats of the same weekly meeting are collapsed, and each organizer is capped at 3 slots so one club can't fill the feed.
+Each upcoming event gets a score for each student, made of:
 
-Each card shows *why* it was recommended (the matching terms).
+1. **Meaning** — a sentence embedding (local `all-MiniLM-L6-v2` model, cached per event in SQLite)
+   compared against one vector per interest and one for the events they've liked. The best-matching
+   interest wins, so "hiking" surfaces rock climbing and gorge walks with no shared words.
+   Campus shorthand is spelled out first ("ML" → "machine learning").
+2. **Words** — TF-IDF similarity on the same text, with synonym expansion ("free food" → pizza, boba, …).
+   Good at exact names the embedding model doesn't know.
+3. **Topics** — every event is mapped onto ~26 canonical topics (`campusrec/taxonomy.py`) from its
+   source tags and text; events whose topics match the student's get a boost. The same topics drive
+   the filter chips in the feed.
+4. **Habits** — boosts for organizers they've liked, clubs whose listserv they're on, and the time
+   slots (weekday evenings, weekend afternoons, …) they usually pick, learned from their feedback.
+5. **Timing** — a small bonus for sooner events; events that clash with their calendar (or with
+   other events they're going to) are flagged and their score halved.
+6. Repeats of the same weekly meeting are collapsed, and each organizer is capped at 3 slots.
+
+Each card shows *why* ("Close to your interest: hiking", "You liked CS Club before", matching terms).
+Set `CAMPUSREC_EMBEDDINGS=off` to run on TF-IDF alone (no model download).
+
+## Weekly digest (`campusrec/digest.py`)
+
+Students don't check websites, so the main delivery is a Sunday-evening email: what they're going
+to this week plus the top picks, with add-to-calendar links. Preview it at
+`/api/users/{id}/digest` or via the link on the profile page. Sending needs SMTP settings
+(`CAMPUSREC_SMTP_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_FROM`); students opt in with an email
+address on their profile. `python -m campusrec.digest send-due` sends everyone's who is due.
+
+## Background jobs (`campusrec/scheduler.py`)
+
+The web process re-ingests every `CAMPUSREC_INGEST_EVERY_HOURS` (default 3) and checks for due
+digests every 15 minutes. Set `CAMPUSREC_SCHEDULER=off` to disable (e.g. when running several
+web workers; then run `python -m campusrec.ingest` and `python -m campusrec.digest send-due` from cron).
+
+## Getting events into your own calendar
+
+Every card has **Google Cal** (prefilled event link) and **.ics** (Apple/Outlook) buttons, and
+*My plans* exposes `/api/users/{id}/plans.ics`, a feed you can subscribe to.
 
 ## Calendar
 
@@ -91,6 +120,11 @@ campusrec/
   extract.py               Claude structured extraction + offline regex fallback
   calendar_sync.py         import a student's busy times
   recommender.py           ranking, explanations, conflicts, plans
+  embeddings.py            local sentence embeddings, cached in SQLite
+  taxonomy.py              canonical topics + keyword classifier
+  export.py                .ics files and Google Calendar links
+  digest.py                weekly email: build, send, send-due
+  scheduler.py             in-process background ingest + digest sending
   api.py                   FastAPI routes + serves web/
 web/                       single-page UI (vanilla JS)
 tests/
@@ -100,13 +134,13 @@ tests/
 
 - **No real auth**: a user is just an id in the browser's localStorage. Add sign-in (Google OAuth works with Cornell accounts) before anyone else uses it.
 - **Calendar link fetch**: the server downloads whatever URL a user pastes. Before hosting publicly, block private/internal IP ranges.
-- **Ingest** runs manually or from the Refresh button. Schedule it (cron / a background job) every hour or so.
+- **Digest email** needs an SMTP account; until then only the preview works.
 
 ## Roadmap
 
-- **Semantic matching**: swap TF-IDF word overlap for embeddings, so "ML reading group" matches "neural network paper club" even with no shared words.
 - **Google Calendar OAuth** with the free/busy scope, instead of pasting a link.
-- **Weekly digest email / push** ("your week at Cornell"). Students don't check websites, so this is the main way they'll actually see recommendations.
 - **Collaborative filtering** once there are enough users ("students like you went to…"), plus friends' RSVPs.
-- **Learn time preferences** (e.g. never recommend 8am events to someone who never goes to them).
+- **Push notifications / same-day nudges** on top of the weekly digest.
+- **A bigger embedding model** (or Claude-generated event summaries) once there's an eval set: MiniLM still
+  reads "ML reading group" mostly as "reading group".
 - **More campuses**: many schools run Localist and CampusGroups, so the two source modules mostly need a different base URL.

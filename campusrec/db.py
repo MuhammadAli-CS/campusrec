@@ -17,7 +17,8 @@ CREATE TABLE IF NOT EXISTS events (
     all_day     INTEGER DEFAULT 0,
     location    TEXT,
     organizer   TEXT,
-    categories  TEXT DEFAULT '[]',         -- JSON list of strings
+    categories  TEXT DEFAULT '[]',         -- JSON list of strings, as the source tagged it
+    topics      TEXT DEFAULT '[]',         -- JSON list from taxonomy.TOPICS
     url         TEXT,
     image_url   TEXT,
     is_free     INTEGER,                   -- NULL = unknown
@@ -34,7 +35,10 @@ CREATE TABLE IF NOT EXISTS users (
     name         TEXT NOT NULL,
     interests    TEXT DEFAULT '',
     calendar_url TEXT,
-    created_at   TEXT
+    created_at   TEXT,
+    inbox_token  TEXT,
+    email        TEXT,
+    digest_enabled INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS feedback (
@@ -76,6 +80,12 @@ CREATE TABLE IF NOT EXISTS event_recipients (
     PRIMARY KEY (event_id, user_id)
 );
 
+CREATE TABLE IF NOT EXISTS digests (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sent_at TEXT NOT NULL,
+    picks   INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS ingest_runs (
     source TEXT NOT NULL,
     ran_at TEXT NOT NULL,
@@ -86,7 +96,7 @@ CREATE TABLE IF NOT EXISTS ingest_runs (
 
 EVENT_COLUMNS = (
     "id", "source", "title", "description", "start", "end", "all_day", "location",
-    "organizer", "categories", "url", "image_url", "is_free", "is_private",
+    "organizer", "categories", "topics", "url", "image_url", "is_free", "is_private",
     "popularity", "dedupe_key", "updated_at",
 )
 
@@ -113,13 +123,31 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
+    event_cols = {r[1] for r in conn.execute("PRAGMA table_info(events)")}
+    if "topics" not in event_cols:
+        conn.execute("ALTER TABLE events ADD COLUMN topics TEXT DEFAULT '[]'")
+        _backfill_topics(conn)
     user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     if "inbox_token" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN inbox_token TEXT")
+    if "email" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN email TEXT")
+        conn.execute("ALTER TABLE users ADD COLUMN digest_enabled INTEGER DEFAULT 0")
     for (uid,) in conn.execute("SELECT id FROM users WHERE inbox_token IS NULL").fetchall():
         conn.execute("UPDATE users SET inbox_token = ? WHERE id = ?", (new_inbox_token(), uid))
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_inbox ON users(inbox_token)")
     conn.commit()
+
+
+def _backfill_topics(conn: sqlite3.Connection) -> None:
+    from .taxonomy import classify  # local import: taxonomy has no DB dependency
+
+    rows = conn.execute("SELECT id, title, categories, description, organizer FROM events").fetchall()
+    conn.executemany(
+        "UPDATE events SET topics = ? WHERE id = ?",
+        [(json.dumps(classify(r["title"], json.loads(r["categories"] or "[]"), r["description"] or "",
+                              r["organizer"] or "")), r["id"]) for r in rows],
+    )
 
 
 def new_inbox_token() -> str:
@@ -134,10 +162,15 @@ def visible_to(user_id: int | None) -> tuple[str, tuple]:
 
 
 def upsert_events(conn: sqlite3.Connection, events: list[dict]) -> None:
+    from .taxonomy import classify
+
     now = iso(utcnow())
     rows = []
     for e in events:
-        row = {**e, "categories": json.dumps(e.get("categories", [])), "updated_at": now}
+        topics = e.get("topics") or classify(e["title"], e.get("categories", []),
+                                             e.get("description") or "", e.get("organizer") or "")
+        row = {**e, "categories": json.dumps(e.get("categories", [])), "topics": json.dumps(topics),
+               "updated_at": now}
         rows.append(tuple(row.get(c) for c in EVENT_COLUMNS))
     placeholders = ", ".join("?" for _ in EVENT_COLUMNS)
     conn.executemany(
@@ -148,6 +181,7 @@ def upsert_events(conn: sqlite3.Connection, events: list[dict]) -> None:
 def row_to_event(row: sqlite3.Row) -> dict:
     e = dict(row)
     e["categories"] = json.loads(e.get("categories") or "[]")
+    e["topics"] = json.loads(e.get("topics") or "[]")
     e["all_day"] = bool(e["all_day"])
     e["is_private"] = bool(e["is_private"])
     if e.get("is_free") is not None:

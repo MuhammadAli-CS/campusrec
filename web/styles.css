@@ -86,6 +86,12 @@ label input, label textarea { margin-top: 4px; }
 }
 .chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 
+.chips.small { margin-bottom: 12px; }
+.chips.small .chip { font-size: 12px; padding: 3px 10px; }
+.chips.small .chip .n { color: var(--muted); font-weight: 400; margin-left: 4px; }
+.small-note { font-size: 13px; margin: 0 0 10px; }
+.actions .cal { margin-left: auto; display: flex; gap: 6px; }
+.actions .cal a { font-size: 13px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; text-decoration: none; }
 .tabs { display: flex; gap: 4px; margin: 4px 0 14px; overflow-x: auto; }
 .tab { border: none; background: transparent; color: var(--muted); white-space: nowrap; }
 .tab.active { background: var(--surface); color: var(--text); font-weight: 600; border: 1px solid var(--border); }
