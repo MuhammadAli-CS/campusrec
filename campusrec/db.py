@@ -113,7 +113,9 @@ def iso(dt: datetime) -> str:
 def connect(path: Path | None = None) -> sqlite3.Connection:
     path = Path(path or config.DB_PATH)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    # FastAPI may open a connection in one worker thread (the get_conn dependency) and use it in
+    # another; that's fine since each request gets its own connection, but sqlite3 checks by default.
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
