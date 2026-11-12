@@ -67,6 +67,8 @@ input, select, textarea {
 label { display: block; margin: 12px 0; color: var(--muted); font-size: 13px; }
 label input, label textarea { margin-top: 4px; }
 .label { color: var(--muted); font-size: 13px; margin: 12px 0 6px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 560px) { .two { grid-template-columns: 1fr; } }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .check { display: flex; gap: 6px; align-items: center; margin: 0; }
 .check input { width: auto; margin: 0; }

@@ -10,8 +10,6 @@ const SOURCE_LABELS = { localist: "Cornell calendar", campusgroups: "CampusGroup
 const $ = (sel) => document.querySelector(sel);
 const state = { userId: null, user: null };
 
-try { state.userId = Number(localStorage.getItem("campusrec.user")) || null; } catch { /* storage blocked */ }
-
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json" },
@@ -158,7 +156,7 @@ async function loadFeed() {
 }
 
 async function loadPlans() {
-  $("#plans-ics").href = `/api/users/${state.userId}/plans.ics`;
+  $("#plans-ics").textContent = state.user.plans_feed_url;
   const plans = await api(`/api/users/${state.userId}/plans`);
   renderList($("#plans"), plans, "Nothing planned yet. Tap “✓ Going” on an event to add it here.", { onChange: loadPlans });
 }
@@ -182,6 +180,7 @@ function loadSettings() {
   loadEmailLog();
   $("#set-email").value = state.user.email || "";
   $("#set-digest").checked = !!state.user.digest_enabled;
+  $("#account-email").textContent = `Signed in as ${state.user.email}`;
   $("#digest-preview").href = `/api/users/${state.userId}/digest`;
   $("#digest-status").textContent = state.digestConfigured === false
     ? "This server can't send email yet; the preview still works." : "";
@@ -234,26 +233,43 @@ async function refreshUser() {
 
 async function start() {
   loadStatus();
-  if (state.userId) {
-    try { await refreshUser(); } catch { state.userId = null; }
-  }
-  if (!state.userId) {
-    const selected = new Set();
-    renderChips($("#ob-chips"), selected);
-    $("#onboarding").hidden = false;
-    $("#ob-start").onclick = async () => {
-      const name = $("#ob-name").value.trim() || "Student";
-      try {
-        state.user = await api("/api/users", { method: "POST", body: { name, interests: joinInterests(selected, $("#ob-extra").value) } });
-        state.userId = state.user.id;
-        try { localStorage.setItem("campusrec.user", state.userId); } catch { /* storage blocked */ }
-        $("#onboarding").hidden = true;
-        openApp();
-      } catch (err) { toast(err.message); }
-    };
-    return;
-  }
-  openApp();
+  try { state.user = await api("/api/auth/me"); } catch { state.user = null; }
+  state.userId = state.user ? state.user.id : null;
+  if (state.userId) { openApp(); return; }
+
+  const selected = new Set();
+  renderChips($("#ob-chips"), selected);
+  showAuth("onboarding");
+  $("#ob-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      state.user = await api("/api/auth/signup", { method: "POST", body: {
+        email: $("#ob-email").value, password: $("#ob-password").value,
+        name: $("#ob-name").value.trim(), interests: joinInterests(selected, $("#ob-extra").value),
+      } });
+      state.userId = state.user.id;
+      showAuth(null);
+      openApp();
+    } catch (err) { toast(err.message); }
+  };
+  $("#login-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      state.user = await api("/api/auth/login", { method: "POST", body: {
+        email: $("#login-email").value, password: $("#login-password").value,
+      } });
+      state.userId = state.user.id;
+      showAuth(null);
+      openApp();
+    } catch (err) { toast(err.message); }
+  };
+  $("#show-login").onclick = (ev) => { ev.preventDefault(); showAuth("login"); };
+  $("#show-signup").onclick = (ev) => { ev.preventDefault(); showAuth("onboarding"); };
+}
+
+function showAuth(which) {
+  $("#onboarding").hidden = which !== "onboarding";
+  $("#login").hidden = which !== "login";
 }
 
 function openApp() {
@@ -343,9 +359,18 @@ $("#email-submit").addEventListener("click", async (ev) => {
   btn.textContent = "Find events";
 });
 
-$("#signout").addEventListener("click", () => {
-  try { localStorage.removeItem("campusrec.user"); } catch { /* storage blocked */ }
+$("#signout").addEventListener("click", async () => {
+  await api("/api/auth/logout", { method: "POST" });
   location.reload();
+});
+
+$("#password-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/auth/password", { method: "POST", body: { current: $("#pw-current").value, new: $("#pw-new").value } });
+    $("#pw-current").value = $("#pw-new").value = "";
+    toast("Password changed. Other devices were signed out.");
+  } catch (err) { toast(err.message); }
 });
 
 start();

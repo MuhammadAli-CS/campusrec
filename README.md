@@ -125,14 +125,24 @@ campusrec/
   export.py                .ics files and Google Calendar links
   digest.py                weekly email: build, send, send-due
   scheduler.py             in-process background ingest + digest sending
+  auth.py                  accounts, password hashing, cookie sessions
   api.py                   FastAPI routes + serves web/
 web/                       single-page UI (vanilla JS)
 tests/
 ```
 
+## Accounts (`campusrec/auth.py`)
+
+Email + password sign-up and sign-in, standard library only: scrypt password hashes, random
+session tokens stored hashed with a 30-day expiry, an HttpOnly `SameSite=Lax` cookie
+(`Secure` when `CAMPUSREC_APP_URL` is https), login rate-limiting per email, and changing your
+password signs out other devices. Every `/api/users/{id}/…` route is only callable by that user.
+The plans calendar feed uses a per-user secret key in the URL instead, since calendar apps can't send cookies.
+Google sign-in (works with Cornell accounts) would be the natural next addition on top of this.
+
 ## Not production-ready yet
 
-- **No real auth**: a user is just an id in the browser's localStorage. Add sign-in (Google OAuth works with Cornell accounts) before anyone else uses it.
+- **Password reset** isn't built yet (needs the SMTP setup used by the digest).
 - **Calendar link fetch**: the server downloads whatever URL a user pastes. Before hosting publicly, block private/internal IP ranges.
 - **Digest email** needs an SMTP account; until then only the preview works.
 

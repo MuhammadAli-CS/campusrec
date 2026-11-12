@@ -17,11 +17,28 @@
     <section id="onboarding" class="card onboarding" hidden>
       <h1>Never miss an event you'd actually go to.</h1>
       <p class="muted">We pull every public event from the university calendar and CampusGroups, then rank them for you.</p>
-      <label>Your name <input id="ob-name" maxlength="80" placeholder="Big Red Bear"></label>
-      <div class="label">What are you into?</div>
-      <div class="chips" id="ob-chips"></div>
-      <label>Anything else? <input id="ob-extra" placeholder="e.g. robotics, jazz, Korean food, consulting"></label>
-      <button class="primary" id="ob-start">Show my events</button>
+      <form id="ob-form" autocomplete="on">
+        <div class="two">
+          <label>Email <input id="ob-email" type="email" autocomplete="email" required placeholder="netid@cornell.edu"></label>
+          <label>Password <input id="ob-password" type="password" autocomplete="new-password" required minlength="8" placeholder="at least 8 characters"></label>
+        </div>
+        <label>Your name <input id="ob-name" maxlength="80" autocomplete="name" placeholder="Big Red Bear"></label>
+        <div class="label">What are you into?</div>
+        <div class="chips" id="ob-chips"></div>
+        <label>Anything else? <input id="ob-extra" placeholder="e.g. robotics, jazz, Korean food, consulting"></label>
+        <button class="primary" id="ob-start" type="submit">Create account &amp; show my events</button>
+      </form>
+      <p class="muted" style="margin-top:14px">Already have an account? <a href="#" id="show-login">Sign in</a></p>
+    </section>
+
+    <section id="login" class="card onboarding" hidden>
+      <h1>Welcome back</h1>
+      <form id="login-form" autocomplete="on">
+        <label>Email <input id="login-email" type="email" autocomplete="email" required></label>
+        <label>Password <input id="login-password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <p class="muted" style="margin-top:14px">New here? <a href="#" id="show-signup">Create an account</a></p>
     </section>
 
     <div id="app" hidden>
@@ -49,7 +66,7 @@
       </section>
 
       <section data-panel="plans" hidden>
-        <p class="muted small-note">Subscribe to <a id="plans-ics" href="#">your plans as a calendar feed</a> to see them in Google Calendar or Apple Calendar.</p>
+        <p class="muted small-note">Subscribe to your plans in Google Calendar or Apple Calendar: <code class="addr" id="plans-ics"></code></p>
         <div id="plans" class="list"></div>
       </section>
 
@@ -101,7 +118,17 @@
         </div>
         <div class="card">
           <h2>Account</h2>
-          <button class="ghost" id="signout">Start over as a new user</button>
+          <p class="muted" id="account-email"></p>
+          <form id="password-form">
+            <div class="two">
+              <label>Current password <input id="pw-current" type="password" autocomplete="current-password" required></label>
+              <label>New password <input id="pw-new" type="password" autocomplete="new-password" required minlength="8"></label>
+            </div>
+            <div class="row">
+              <button type="submit">Change password</button>
+              <button class="ghost" type="button" id="signout">Sign out</button>
+            </div>
+          </form>
         </div>
       </section>
     </div>

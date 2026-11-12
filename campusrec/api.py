@@ -12,13 +12,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import calendar_sync, config, db, digest, emails, embeddings, export, ingest, recommender, scheduler
+from . import auth, calendar_sync, config, db, digest, emails, embeddings, export, ingest, recommender, scheduler
 from .taxonomy import TOPICS
+
+SESSION_COOKIE = "campusrec_session"
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    db.connect().close()  # create schema
+    conn = db.connect()  # create schema
+    auth.ensure_schema(conn)
+    conn.close()
     # Load the embedding model off the request path; first recommendation would otherwise take ~10s.
     threading.Thread(target=embeddings.available, daemon=True).start()
     scheduler.start()
@@ -38,9 +42,44 @@ def get_conn():
         conn.close()
 
 
-class UserIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
+def current_user(request: Request, conn=Depends(get_conn)):
+    """The signed-in user's row, or None."""
+    return auth.user_for_session(conn, request.cookies.get(SESSION_COOKIE))
+
+
+def require_user(me=Depends(current_user)):
+    if me is None:
+        raise HTTPException(401, "Sign in first")
+    return me
+
+
+def require_owner(user_id: int, me=Depends(require_user)) -> int:
+    """Per-user routes may only be called by that user."""
+    if me["id"] != user_id:
+        raise HTTPException(403, "That's not your account")
+    return user_id
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(SESSION_COOKIE, token, max_age=auth.SESSION_DAYS * 86400, httponly=True,
+                        samesite="lax", secure=config.APP_URL.startswith("https://"), path="/")
+
+
+class SignupIn(BaseModel):
+    email: str = Field(max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+    name: str = Field(default="", max_length=80)
     interests: str = Field(default="", max_length=2000)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=200)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class PasswordIn(BaseModel):
+    current: str = Field(max_length=200)
+    new: str = Field(max_length=200)
 
 
 class UserPatch(BaseModel):
@@ -77,8 +116,10 @@ def _user_or_404(conn, user_id: int) -> dict:
     if row is None:
         raise HTTPException(404, "User not found")
     user = dict(row)
+    user.pop("password_hash", None)
     user["busy_blocks"] = conn.execute("SELECT COUNT(*) FROM busy WHERE user_id = ?", (user_id,)).fetchone()[0]
     user["inbox_address"] = _inbox_address(user["inbox_token"])
+    user["plans_feed_url"] = f"{config.APP_URL}/api/users/{user_id}/plans.ics?key={user['inbox_token']}"
     return user
 
 
@@ -121,15 +162,15 @@ def event_ics(event_id: str, conn=Depends(get_conn)):
 
 
 @app.post("/api/ingest")
-def run_ingest(conn=Depends(get_conn)):
+def run_ingest(_me=Depends(require_user), conn=Depends(get_conn)):
     return ingest.run(conn)
 
 
 @app.get("/api/events")
-def search_events(q: str = "", days: int = 14, limit: int = 50, user_id: int | None = None,
+def search_events(q: str = "", days: int = 14, limit: int = 50, me=Depends(current_user),
                   conn=Depends(get_conn)):
     now = db.utcnow()
-    visible, visible_params = db.visible_to(user_id)
+    visible, visible_params = db.visible_to(me["id"] if me else None)
     sql = f"SELECT * FROM events WHERE end > ? AND start < ? AND is_private = 0 AND {visible}"
     params: list = [db.iso(now), db.iso(now + timedelta(days=days)), *visible_params]
     for term in q.split()[:8]:
@@ -140,22 +181,55 @@ def search_events(q: str = "", days: int = 14, limit: int = 50, user_id: int | N
     return _with_calendar_links([db.row_to_event(r) for r in conn.execute(sql, params)])
 
 
-@app.post("/api/users")
-def create_user(body: UserIn, conn=Depends(get_conn)):
-    with conn:
-        cur = conn.execute(
-            "INSERT INTO users (name, interests, created_at, inbox_token) VALUES (?, ?, ?, ?)",
-            (body.name.strip(), body.interests.strip(), db.iso(db.utcnow()), db.new_inbox_token()))
-    return _user_or_404(conn, cur.lastrowid)
+@app.post("/api/auth/signup")
+def signup(body: SignupIn, response: Response, conn=Depends(get_conn)):
+    try:
+        uid = auth.signup(conn, body.email, body.password, body.name, body.interests)
+    except auth.AuthError as exc:
+        raise HTTPException(400, str(exc))
+    _set_session_cookie(response, auth.create_session(conn, uid))
+    return _user_or_404(conn, uid)
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn, response: Response, conn=Depends(get_conn)):
+    try:
+        uid = auth.login(conn, body.email, body.password)
+    except auth.AuthError as exc:
+        raise HTTPException(401, str(exc))
+    _set_session_cookie(response, auth.create_session(conn, uid))
+    return _user_or_404(conn, uid)
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response, conn=Depends(get_conn)):
+    auth.delete_session(conn, request.cookies.get(SESSION_COOKIE))
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/auth/me")
+def me(me=Depends(current_user), conn=Depends(get_conn)):
+    return _user_or_404(conn, me["id"]) if me else None
+
+
+@app.post("/api/auth/password")
+def change_password(body: PasswordIn, response: Response, me=Depends(require_user), conn=Depends(get_conn)):
+    try:
+        auth.change_password(conn, me["id"], body.current, body.new)
+    except auth.AuthError as exc:
+        raise HTTPException(400, str(exc))
+    _set_session_cookie(response, auth.create_session(conn, me["id"]))  # keep this device signed in
+    return {"ok": True}
 
 
 @app.get("/api/users/{user_id}")
-def get_user(user_id: int, conn=Depends(get_conn)):
+def get_user(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     return _user_or_404(conn, user_id)
 
 
 @app.patch("/api/users/{user_id}")
-def update_user(user_id: int, body: UserPatch, conn=Depends(get_conn)):
+def update_user(user_id: int, body: UserPatch, _owner=Depends(require_owner), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     fields = body.model_dump(exclude_none=True)
     if "email" in fields:
@@ -172,7 +246,7 @@ def update_user(user_id: int, body: UserPatch, conn=Depends(get_conn)):
 
 
 @app.post("/api/users/{user_id}/calendar")
-def connect_calendar(user_id: int, body: CalendarIn, conn=Depends(get_conn)):
+def connect_calendar(user_id: int, body: CalendarIn, _owner=Depends(require_owner), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     if not body.url and not body.ics_text:
         raise HTTPException(400, "Provide a calendar link or .ics file contents")
@@ -188,7 +262,7 @@ def connect_calendar(user_id: int, body: CalendarIn, conn=Depends(get_conn)):
 
 
 @app.delete("/api/users/{user_id}/calendar")
-def disconnect_calendar(user_id: int, conn=Depends(get_conn)):
+def disconnect_calendar(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     calendar_sync.save_busy(conn, user_id, [])
     with conn:
@@ -205,8 +279,8 @@ def _with_calendar_links(events: list[dict]) -> list[dict]:
 
 @app.get("/api/users/{user_id}/recommendations")
 def recommendations(user_id: int, days: int = 14, limit: int = 30, include_private: bool = False,
-                    topics: list[str] = Query(default=[]), conn=Depends(get_conn)):
-    _user_or_404(conn, user_id)
+                    topics: list[str] = Query(default=[]), _owner=Depends(require_owner),
+                    conn=Depends(get_conn)):
     recs = recommender.recommend(conn, user_id, days=max(1, min(days, config.HORIZON_DAYS)),
                                  limit=max(1, min(limit, 100)), include_private=include_private,
                                  topics=[t for t in topics if t in TOPICS] or None)
@@ -214,28 +288,32 @@ def recommendations(user_id: int, days: int = 14, limit: int = 30, include_priva
 
 
 @app.get("/api/users/{user_id}/plans")
-def plans(user_id: int, conn=Depends(get_conn)):
+def plans(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     return _with_calendar_links(recommender.plans(conn, user_id))
 
 
 @app.get("/api/users/{user_id}/digest", response_class=HTMLResponse)
-def digest_preview(user_id: int, conn=Depends(get_conn)):
+def digest_preview(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     """The weekly email as it would be sent right now."""
     _user_or_404(conn, user_id)
     return digest.build(conn, user_id)["html"]
 
 
 @app.get("/api/users/{user_id}/plans.ics")
-def plans_ics(user_id: int, conn=Depends(get_conn)):
-    """Everything they're going to, as one calendar file (subscribe to this URL)."""
+def plans_ics(user_id: int, key: str = "", me=Depends(current_user), conn=Depends(get_conn)):
+    """Everything they're going to, as one calendar file. Calendar apps fetch this without cookies,
+    so the per-user inbox token doubles as the secret in the URL."""
     user = _user_or_404(conn, user_id)
+    signed_in = me is not None and me["id"] == user_id
+    if not signed_in and not (key and hmac.compare_digest(key, user["inbox_token"] or "")):
+        raise HTTPException(403, "Bad key")
     body = export.event_to_ics(recommender.plans(conn, user_id), calendar_name=f"CampusRec: {user['name']}")
     return Response(body, media_type="text/calendar")
 
 
 @app.post("/api/users/{user_id}/feedback")
-def add_feedback(user_id: int, body: FeedbackIn, conn=Depends(get_conn)):
+def add_feedback(user_id: int, body: FeedbackIn, _owner=Depends(require_owner), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     if conn.execute("SELECT 1 FROM events WHERE id = ?", (body.event_id,)).fetchone() is None:
         raise HTTPException(404, "Event not found")
@@ -246,14 +324,14 @@ def add_feedback(user_id: int, body: FeedbackIn, conn=Depends(get_conn)):
 
 
 @app.post("/api/users/{user_id}/emails")
-def add_email(user_id: int, body: EmailIn, conn=Depends(get_conn)):
+def add_email(user_id: int, body: EmailIn, _owner=Depends(require_owner), conn=Depends(get_conn)):
     """Paste an announcement (full email source or just the text); its events go to this student."""
     _user_or_404(conn, user_id)
     return emails.process(conn, emails.message_from_text(body.raw), user_id=user_id)
 
 
 @app.get("/api/users/{user_id}/emails")
-def list_emails(user_id: int, conn=Depends(get_conn)):
+def list_emails(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     return [dict(r) for r in conn.execute(
         "SELECT subject, list_name, received_at, status, events, error, extractor FROM email_messages "
@@ -274,7 +352,7 @@ async def inbound_email(request: Request, token: str = "", conn=Depends(get_conn
 
 
 @app.delete("/api/users/{user_id}/feedback/{event_id}")
-def remove_feedback(user_id: int, event_id: str, conn=Depends(get_conn)):
+def remove_feedback(user_id: int, event_id: str, _owner=Depends(require_owner), conn=Depends(get_conn)):
     with conn:
         conn.execute("DELETE FROM feedback WHERE user_id = ? AND event_id = ?", (user_id, event_id))
     return {"ok": True}
