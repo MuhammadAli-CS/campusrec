@@ -29,7 +29,18 @@ CREATE TABLE IF NOT EXISTS sessions (
     expires_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at    TEXT
+);
 """
+
+RESET_MINUTES = 60
+RESET_REQUESTS = 3          # per email, per LOGIN_WINDOW
 
 
 class AuthError(ValueError):
@@ -73,12 +84,12 @@ def normalize_email(email: str) -> str:
 _attempts: dict[str, deque] = defaultdict(deque)
 
 
-def _check_rate(key: str) -> None:
+def _check_rate(key: str, limit: int = LOGIN_ATTEMPTS) -> None:
     now = time.monotonic()
     q = _attempts[key]
     while q and q[0] < now - LOGIN_WINDOW:
         q.popleft()
-    if len(q) >= LOGIN_ATTEMPTS:
+    if len(q) >= limit:
         raise AuthError("Too many attempts; try again in a few minutes")
     q.append(now)
 
@@ -121,6 +132,42 @@ def change_password(conn: sqlite3.Connection, user_id: int, current: str, new: s
     with conn:
         conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new), user_id))
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))  # log out other devices
+
+
+# ---------------------------------------------------------------- password reset
+
+def request_password_reset(conn: sqlite3.Connection, email: str) -> str | None:
+    """Create a one-hour reset token for this email, or None if no account has it.
+    Callers must respond identically either way so the form doesn't reveal which emails exist."""
+    email = normalize_email(email)
+    _check_rate(f"reset:{email}", RESET_REQUESTS)
+    row = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()
+    if row is None:
+        return None
+    token = secrets.token_urlsafe(32)
+    now = db.utcnow()
+    with conn:
+        conn.execute("DELETE FROM password_resets WHERE expires_at < ?", (db.iso(now),))
+        conn.execute("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+                     (_token_hash(token), row["id"], db.iso(now), db.iso(now + timedelta(minutes=RESET_MINUTES))))
+    return token
+
+
+def reset_password(conn: sqlite3.Connection, token: str, new: str) -> int:
+    """Set a new password from a reset token; returns the user id. Tokens are single-use."""
+    if len(new) < MIN_PASSWORD:
+        raise AuthError(f"Password must be at least {MIN_PASSWORD} characters")
+    now = db.utcnow()
+    row = conn.execute(
+        "SELECT user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+        (_token_hash(token or ""), db.iso(now))).fetchone()
+    if row is None:
+        raise AuthError("That reset link is invalid or has expired; request a new one")
+    with conn:
+        conn.execute("UPDATE password_resets SET used_at = ? WHERE token_hash = ?", (db.iso(now), _token_hash(token)))
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new), row["user_id"]))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (row["user_id"],))  # whoever had the old password is out
+    return row["user_id"]
 
 
 # ---------------------------------------------------------------- sessions

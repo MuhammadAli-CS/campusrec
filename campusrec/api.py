@@ -12,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import auth, calendar_sync, config, db, digest, emails, embeddings, export, ingest, recommender, scheduler
+from . import (auth, calendar_sync, config, db, digest, emails, embeddings, export, ingest, mailer,
+               recommender, scheduler)
 from .taxonomy import TOPICS
 
 SESSION_COOKIE = "campusrec_session"
@@ -82,6 +83,22 @@ class PasswordIn(BaseModel):
     new: str = Field(max_length=200)
 
 
+class ForgotIn(BaseModel):
+    email: str = Field(max_length=200)
+
+
+class ResetIn(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+    new: str = Field(max_length=200)
+
+
+RESET_EMAIL = """\
+<p>Someone asked to reset the password for your CampusRec account.</p>
+<p><a href="{link}" style="display:inline-block;background:#b31b1b;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Choose a new password</a></p>
+<p style="color:#6b6560;font-size:13px">The link works for one hour. If this wasn't you, ignore this email; your password hasn't changed.</p>
+"""
+
+
 class UserPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=80)
     interests: str | None = Field(default=None, max_length=2000)
@@ -136,7 +153,7 @@ def status(conn=Depends(get_conn)):
         "SELECT source, MAX(ran_at) AS ran_at, count, error FROM ingest_runs GROUP BY source")]
     return {"upcoming_events": counts, "last_runs": runs, "semantic_matching": embeddings.available(),
             "scheduler": {**scheduler.state, "enabled": config.SCHEDULER_ENABLED},
-            "digest_email_configured": bool(config.SMTP_HOST)}
+            "digest_email_configured": mailer.configured()}
 
 
 @app.get("/api/topics")
@@ -211,6 +228,33 @@ def logout(request: Request, response: Response, conn=Depends(get_conn)):
 @app.get("/api/auth/me")
 def me(me=Depends(current_user), conn=Depends(get_conn)):
     return _user_or_404(conn, me["id"]) if me else None
+
+
+@app.post("/api/auth/forgot")
+def forgot_password(body: ForgotIn, conn=Depends(get_conn)):
+    """Always answers the same way, whether or not the email has an account."""
+    if not mailer.configured():
+        raise HTTPException(503, "Password reset isn't available: this server can't send email yet")
+    try:
+        token = auth.request_password_reset(conn, body.email)
+    except auth.AuthError as exc:
+        raise HTTPException(400, str(exc))
+    if token:
+        link = f"{config.APP_URL}/?reset={token}"
+        mailer.send_email(body.email.strip(), "Reset your CampusRec password", RESET_EMAIL.format(link=link),
+                          f"Reset your CampusRec password (link works for one hour):\n{link}\n\n"
+                          "If this wasn't you, ignore this email.")
+    return {"ok": True, "message": "If that email has an account, a reset link is on its way."}
+
+
+@app.post("/api/auth/reset")
+def reset_password(body: ResetIn, response: Response, conn=Depends(get_conn)):
+    try:
+        uid = auth.reset_password(conn, body.token, body.new)
+    except auth.AuthError as exc:
+        raise HTTPException(400, str(exc))
+    _set_session_cookie(response, auth.create_session(conn, uid))
+    return _user_or_404(conn, uid)
 
 
 @app.post("/api/auth/password")

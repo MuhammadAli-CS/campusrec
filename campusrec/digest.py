@@ -11,16 +11,14 @@ from __future__ import annotations
 
 import logging
 import os
-import smtplib
 import sqlite3
 import sys
 from datetime import datetime, timedelta
-from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, select_autoescape
 
-from . import config, db, export, recommender
+from . import config, db, export, mailer, recommender
 
 log = logging.getLogger(__name__)
 
@@ -115,23 +113,9 @@ def send(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) ->
         raise KeyError(user_id)
     if not user["email"]:
         raise ValueError("User has no email address")
-    if not config.SMTP_HOST:
-        raise RuntimeError("Email sending is not configured (set CAMPUSREC_SMTP_HOST)")
-
     d = build(conn, user_id, now)
-    msg = EmailMessage()
-    msg["Subject"] = d["subject"]
-    msg["From"] = config.SMTP_FROM
-    msg["To"] = user["email"]
-    msg.set_content("Your weekly CampusRec digest. Open this email in an HTML mail client.")
-    msg.add_alternative(d["html"], subtype="html")
-
-    with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=30) as smtp:
-        if config.SMTP_STARTTLS:
-            smtp.starttls()
-        if config.SMTP_USER:
-            smtp.login(config.SMTP_USER, config.SMTP_PASSWORD)
-        smtp.send_message(msg)
+    mailer.send_email(user["email"], d["subject"], d["html"],
+                      "Your weekly CampusRec digest. Open this email in an HTML mail client.")
     with conn:
         conn.execute("INSERT INTO digests (user_id, sent_at, picks) VALUES (?, ?, ?)",
                      (user_id, db.iso(now or db.utcnow()), len(d["picks"])))

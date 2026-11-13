@@ -265,11 +265,36 @@ async function start() {
   };
   $("#show-login").onclick = (ev) => { ev.preventDefault(); showAuth("login"); };
   $("#show-signup").onclick = (ev) => { ev.preventDefault(); showAuth("onboarding"); };
+  $("#show-forgot").onclick = (ev) => { ev.preventDefault(); showAuth("forgot"); };
+  $("#forgot-back").onclick = (ev) => { ev.preventDefault(); showAuth("login"); };
+  $("#forgot-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await api("/api/auth/forgot", { method: "POST", body: { email: $("#forgot-email").value } });
+      $("#forgot-status").textContent = r.message;
+    } catch (err) { $("#forgot-status").textContent = err.message; }
+  };
+
+  // Arrived from a reset email: /?reset=<token>
+  const resetToken = new URLSearchParams(location.search).get("reset");
+  if (resetToken) {
+    showAuth("reset");
+    $("#reset-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        state.user = await api("/api/auth/reset", { method: "POST", body: { token: resetToken, new: $("#reset-password").value } });
+        state.userId = state.user.id;
+        history.replaceState(null, "", "/");
+        showAuth(null);
+        toast("Password updated. You're signed in.");
+        openApp();
+      } catch (err) { toast(err.message); }
+    };
+  }
 }
 
 function showAuth(which) {
-  $("#onboarding").hidden = which !== "onboarding";
-  $("#login").hidden = which !== "login";
+  for (const id of ["onboarding", "login", "forgot", "reset"]) $(`#${id}`).hidden = which !== id;
 }
 
 function openApp() {

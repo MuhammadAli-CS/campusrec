@@ -38,7 +38,26 @@
         <label>Password <input id="login-password" type="password" autocomplete="current-password" required></label>
         <button class="primary" type="submit">Sign in</button>
       </form>
-      <p class="muted" style="margin-top:14px">New here? <a href="#" id="show-signup">Create an account</a></p>
+      <p class="muted" style="margin-top:14px">New here? <a href="#" id="show-signup">Create an account</a> · <a href="#" id="show-forgot">Forgot your password?</a></p>
+    </section>
+
+    <section id="forgot" class="card onboarding" hidden>
+      <h1>Reset your password</h1>
+      <p class="muted">We'll email you a link that works for one hour.</p>
+      <form id="forgot-form">
+        <label>Email <input id="forgot-email" type="email" autocomplete="email" required></label>
+        <button class="primary" type="submit">Send reset link</button>
+      </form>
+      <p class="muted" id="forgot-status" style="margin-top:14px"></p>
+      <p class="muted"><a href="#" id="forgot-back">Back to sign in</a></p>
+    </section>
+
+    <section id="reset" class="card onboarding" hidden>
+      <h1>Choose a new password</h1>
+      <form id="reset-form">
+        <label>New password <input id="reset-password" type="password" autocomplete="new-password" required minlength="8"></label>
+        <button class="primary" type="submit">Set password &amp; sign in</button>
+      </form>
     </section>
 
     <div id="app" hidden>
