@@ -121,3 +121,28 @@ def test_login_rate_limited(client):
         client.post("/api/auth/login", json={"email": "ada@cornell.edu", "password": "wrong"})
     r = client.post("/api/auth/login", json={"email": "ada@cornell.edu", "password": "correct horse"})
     assert r.status_code == 401 and "Too many" in r.json()["detail"]
+
+
+def test_event_detail_and_saved(client):
+    from datetime import timedelta
+    conn = db.connect()
+    start = db.utcnow() + timedelta(days=1)
+    db.upsert_events(conn, [{
+        "id": "t:9", "source": "localist", "title": "Gorge hike", "description": "Meet at the suspension bridge",
+        "start": db.iso(start), "end": db.iso(start + timedelta(hours=2)), "all_day": 0, "location": "Fall Creek",
+        "organizer": "Outing Club", "categories": [], "url": None, "image_url": None, "is_free": 1,
+        "is_private": 0, "popularity": 0, "dedupe_key": "hike"}])
+    conn.commit()
+    conn.close()
+    assert client.get("/api/events/nope").status_code == 404
+    public = client.get("/api/events/t:9").json()
+    assert public["title"] == "Gorge hike" and public["ics_url"] == "/api/events/t:9.ics" and "feedback" not in public
+
+    uid = signup(client).json()["id"]
+    client.post(f"/api/users/{uid}/feedback", json={"event_id": "t:9", "kind": "interested"})
+    assert client.get("/api/events/t:9").json()["feedback"] == "interested"
+    assert [e["id"] for e in client.get(f"/api/users/{uid}/saved").json()] == ["t:9"]
+    assert client.get("/api/events/t:9.ics").text.startswith("BEGIN:VCALENDAR")
+    r = client.get(f"/api/users/{uid}/recommendations", params={"when": "weekend", "free": "true"})
+    assert r.status_code == 200
+    assert client.get(f"/api/users/{uid}/recommendations", params={"when": "someday"}).status_code == 422

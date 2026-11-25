@@ -83,3 +83,38 @@ def test_cold_start_without_interests(conn):
 def test_interest_synonyms_use_whole_words():
     assert "painting" not in recommender.expand_interests("startups")
     assert "gallery" in recommender.expand_interests("art")
+
+
+def test_time_windows_are_in_campus_time():
+    utc = timezone.utc
+    since, until = recommender.time_window("today", NOW)  # Mon 7am EST
+    assert since == NOW and until == datetime(2026, 11, 3, 5, tzinfo=utc)
+    assert recommender.time_window("tomorrow", NOW) == (datetime(2026, 11, 3, 5, tzinfo=utc),
+                                                        datetime(2026, 11, 4, 5, tzinfo=utc))
+    # Friday 5pm to Sunday midnight; the clocks go back on Nov 1, 2026, inside this weekend.
+    oct_28 = datetime(2026, 10, 28, 16, tzinfo=utc)
+    assert recommender.time_window("weekend", oct_28) == (datetime(2026, 10, 30, 21, tzinfo=utc),
+                                                          datetime(2026, 11, 2, 5, tzinfo=utc))
+    # Once the weekend has started, it runs from now.
+    saturday = datetime(2026, 11, 7, 18, tzinfo=utc)
+    assert recommender.time_window("weekend", saturday) == (saturday, datetime(2026, 11, 9, 5, tzinfo=utc))
+
+
+def test_when_and_free_filters(conn):
+    assert set(ids(recommender.recommend(conn, 1, now=NOW, when="today"))) == {"t:1", "t:4"}
+    assert ids(recommender.recommend(conn, 1, now=NOW, when="tomorrow")) == ["t:2"]
+    assert recommender.recommend(conn, 1, now=NOW, when="weekend") == []
+    conn.execute("UPDATE events SET is_free = 1 WHERE id = 't:4'")
+    conn.commit()
+    assert ids(recommender.recommend(conn, 1, days=7, now=NOW, free_only=True)) == ["t:4"]
+
+
+def test_saved_lists_starred_events_and_flags_clashes_with_plans(conn):
+    conn.execute("INSERT INTO feedback VALUES (1, 't:1', 'interested', '')")
+    conn.execute("INSERT INTO feedback VALUES (1, 't:4', 'going', '')")
+    conn.execute("UPDATE events SET end = ? WHERE id = 't:1'", (db.iso(NOW + timedelta(hours=7)),))
+    conn.commit()
+    [s] = recommender.saved(conn, 1, now=NOW)
+    assert s["id"] == "t:1" and s["feedback"] == "interested"
+    assert [c["summary"] for c in s["conflicts"]] == ["Pizza social"]
+    assert "t:1" in ids(recommender.recommend(conn, 1, days=7, now=NOW))  # starred stays in the feed
