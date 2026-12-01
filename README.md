@@ -97,6 +97,18 @@ The web process re-ingests every `CAMPUSREC_INGEST_EVERY_HOURS` (default 3) and 
 digests every 15 minutes. Set `CAMPUSREC_SCHEDULER=off` to disable (e.g. when running several
 web workers; then run `python -m campusrec.ingest` and `python -m campusrec.digest send-due` from cron).
 
+## The web app (`web/`)
+
+- **For you**: the ranked feed, with quick windows (Today, Tomorrow, This weekend, 7/14/30 days),
+  *Free only* and *Hide clashes* switches, topic chips, and a *Soonest* sort that groups events by day.
+  The API takes the same filters: `/api/users/{id}/recommendations?when=weekend&free=true`.
+- **Event details**: clicking a card opens the full description, every date, a map link, calendar
+  buttons and Share. Shared links look like `/?event=<id>` and open the same view
+  (`GET /api/events/{id}`, which keeps club-email events with their recipients).
+- **My plans**: what you're going to, plus everything you starred, under *Saved for later*
+  (`/api/users/{id}/saved`).
+- Undo on *Going* and *Not for me*, light/dark/system theme, a bottom tab bar on phones, and `/` to search.
+
 ## Getting events into your own calendar
 
 Every card has **Google Cal** (prefilled event link) and **.ics** (Apple/Outlook) buttons, and

@@ -130,9 +130,31 @@ class BusyIndex:
                 for b in self.overlaps(e["start"], e["end"]) if b.get("event_id") != e["id"]]
 
 
+def time_window(when: str, now: datetime) -> tuple[datetime, datetime]:
+    """(since, until), in `now`'s timezone, for "today", "tomorrow" or "weekend", in campus time.
+    The weekend runs Friday 5pm to Sunday midnight; once it has started, it runs from now."""
+    tz = ZoneInfo(config.CAMPUS_TZ)
+    local = now.astimezone(tz)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    if when == "today":
+        since, until = local, midnight + timedelta(days=1)
+    elif when == "tomorrow":
+        since, until = midnight + timedelta(days=1), midnight + timedelta(days=2)
+    elif when == "weekend":
+        friday = midnight + timedelta(days=4 - local.weekday())  # this week's (past if it's Sat/Sun)
+        since, until = max(local, friday.replace(hour=17)), friday + timedelta(days=3)
+    else:
+        raise ValueError(when)
+    # zoneinfo datetimes add in wall-clock time, so a DST change inside the window is handled.
+    return since.astimezone(now.tzinfo), until.astimezone(now.tzinfo)
+
+
 def recommend(conn: sqlite3.Connection, user_id: int, days: int = 14, limit: int = 30,
               include_private: bool = False, topics: list[str] | None = None,
-              now: datetime | None = None) -> list[dict]:
+              now: datetime | None = None, when: str | None = None,
+              free_only: bool = False) -> list[dict]:
+    """Ranked upcoming events. `when` ("today", "tomorrow", "weekend") narrows the window instead
+    of `days`; `free_only` keeps events marked free to attend."""
     now = now or db.utcnow()
     user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     if user is None:
@@ -142,11 +164,13 @@ def recommend(conn: sqlite3.Connection, user_id: int, days: int = 14, limit: int
     feedback = {r["event_id"]: r["kind"] for r in
                 conn.execute("SELECT event_id, kind FROM feedback WHERE user_id = ?", (user_id,))}
 
-    window_end = db.iso(now + timedelta(days=days))
+    since, until = time_window(when, now) if when else (now, now + timedelta(days=days))
     visible, visible_params = db.visible_to(user_id)
     where = "end > ? AND start < ? AND " + visible + ("" if include_private else " AND is_private = 0")
+    if free_only:
+        where += " AND is_free = 1"
     # Dismissed events are gone; ones they're already going to live in plans(), not the feed.
-    candidates = [e for e in _load_events(conn, where, (db.iso(now), window_end, *visible_params))
+    candidates = [e for e in _load_events(conn, where, (db.iso(since), db.iso(until), *visible_params))
                   if feedback.get(e["id"]) not in ("dismissed", "going", "attended")]
     if topics:
         wanted = set(topics)
@@ -340,15 +364,19 @@ def _reasons(e: dict, x_row, profile: np.ndarray, features, liked_orgs: Counter,
     return reasons
 
 
+def _marked(conn: sqlite3.Connection, user_id: int, kind: str, now: datetime) -> list[dict]:
+    rows = conn.execute(
+        "SELECT e.* FROM events e JOIN feedback f ON f.event_id = e.id "
+        "WHERE f.user_id = ? AND f.kind = ? AND e.end > ? ORDER BY e.start",
+        (user_id, kind, db.iso(now)),
+    )
+    return [db.row_to_event(r) for r in rows]
+
+
 def plans(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) -> list[dict]:
     """Upcoming events the student marked as going, with clashes against calendar and each other."""
     now = now or db.utcnow()
-    rows = conn.execute(
-        "SELECT e.* FROM events e JOIN feedback f ON f.event_id = e.id "
-        "WHERE f.user_id = ? AND f.kind = 'going' AND e.end > ? ORDER BY e.start",
-        (user_id, db.iso(now)),
-    )
-    going = [db.row_to_event(r) for r in rows]
+    going = _marked(conn, user_id, "going", now)
     busy = [dict(r) for r in conn.execute("SELECT start, end, summary FROM busy WHERE user_id = ?", (user_id,))]
     busy += [{"start": e["start"], "end": e["end"], "summary": e["title"], "event_id": e["id"]} for e in going]
     index = BusyIndex(busy)
@@ -356,6 +384,20 @@ def plans(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) -
         e["feedback"] = "going"
         e["conflicts"] = index.conflicts(e)
     return going
+
+
+def saved(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) -> list[dict]:
+    """Upcoming events the student starred as interested, flagged against their calendar and plans."""
+    now = now or db.utcnow()
+    starred = _marked(conn, user_id, "interested", now)
+    busy = [dict(r) for r in conn.execute("SELECT start, end, summary FROM busy WHERE user_id = ?", (user_id,))]
+    busy += [{"start": e["start"], "end": e["end"], "summary": e["title"], "event_id": e["id"]}
+             for e in _marked(conn, user_id, "going", now)]
+    index = BusyIndex(busy)
+    for e in starred:
+        e["feedback"] = "interested"
+        e["conflicts"] = index.conflicts(e)
+    return starred
 
 
 def _diversify(scored: list[dict], limit: int) -> list[dict]:

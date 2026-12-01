@@ -178,6 +178,20 @@ def event_ics(event_id: str, conn=Depends(get_conn)):
                     headers={"Content-Disposition": f'attachment; filename="{event_id.replace(":", "-")}.ics"'})
 
 
+@app.get("/api/events/{event_id}")
+def get_event(event_id: str, me=Depends(current_user), conn=Depends(get_conn)):
+    """One event, for the detail view and shareable links. Club-email events stay with their recipients."""
+    visible, visible_params = db.visible_to(me["id"] if me else None)
+    row = conn.execute(f"SELECT * FROM events WHERE id = ? AND {visible}", (event_id, *visible_params)).fetchone()
+    if row is None or (row["is_private"] and me is None):
+        raise HTTPException(404, "Event not found")
+    e = db.row_to_event(row)
+    if me:
+        fb = conn.execute("SELECT kind FROM feedback WHERE user_id = ? AND event_id = ?", (me["id"], event_id)).fetchone()
+        e["feedback"] = fb["kind"] if fb else None
+    return _with_calendar_links([e])[0]
+
+
 @app.post("/api/ingest")
 def run_ingest(_me=Depends(require_user), conn=Depends(get_conn)):
     return ingest.run(conn)
@@ -323,11 +337,13 @@ def _with_calendar_links(events: list[dict]) -> list[dict]:
 
 @app.get("/api/users/{user_id}/recommendations")
 def recommendations(user_id: int, days: int = 14, limit: int = 30, include_private: bool = False,
-                    topics: list[str] = Query(default=[]), _owner=Depends(require_owner),
-                    conn=Depends(get_conn)):
+                    topics: list[str] = Query(default=[]),
+                    when: Literal["today", "tomorrow", "weekend"] | None = None, free: bool = False,
+                    _owner=Depends(require_owner), conn=Depends(get_conn)):
     recs = recommender.recommend(conn, user_id, days=max(1, min(days, config.HORIZON_DAYS)),
                                  limit=max(1, min(limit, 100)), include_private=include_private,
-                                 topics=[t for t in topics if t in TOPICS] or None)
+                                 topics=[t for t in topics if t in TOPICS] or None,
+                                 when=when, free_only=free)
     return _with_calendar_links(recs)
 
 
@@ -335,6 +351,12 @@ def recommendations(user_id: int, days: int = 14, limit: int = 30, include_priva
 def plans(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     _user_or_404(conn, user_id)
     return _with_calendar_links(recommender.plans(conn, user_id))
+
+
+@app.get("/api/users/{user_id}/saved")
+def saved(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
+    _user_or_404(conn, user_id)
+    return _with_calendar_links(recommender.saved(conn, user_id))
 
 
 @app.get("/api/users/{user_id}/digest", response_class=HTMLResponse)
