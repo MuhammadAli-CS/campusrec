@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Tests (TF-IDF path; no model download)
+        run: python -m pytest -q
+        env:
+          CAMPUSREC_EMBEDDINGS: "off"
+          CAMPUSREC_SCHEDULER: "off"
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image (TF-IDF variant, to keep CI fast)
+        run: docker build --build-arg WITH_EMBEDDINGS=0 -t campusrec:ci .
+      - name: Smoke test
+        run: |
+          docker run -d --name app -p 8000:8000 -e CAMPUSREC_SCHEDULER=off campusrec:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/api/status > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:8000/api/status
+          curl -fsS http://localhost:8000/ | grep -q CampusRec
+          docker logs app

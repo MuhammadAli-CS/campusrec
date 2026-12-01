@@ -1,6 +1,7 @@
 """Pull every source into the local database. Run: python -m campusrec.ingest"""
 import logging
 import sqlite3
+import time
 
 import httpx
 
@@ -57,8 +58,9 @@ def run(conn: sqlite3.Connection | None = None, sources: list[str] | None = None
     with httpx.Client(headers=headers, timeout=config.HTTP_TIMEOUT, follow_redirects=True) as client:
         for name in sources or list(SOURCES):
             try:
+                started = time.perf_counter()
                 count = ingest_source(conn, client, name)
-                results[name] = {"count": count}
+                results[name] = {"count": count, "seconds": round(time.perf_counter() - started, 1)}
                 error = None
             except Exception as exc:  # one broken source shouldn't block the others
                 log.exception("ingest failed for %s", name)

@@ -7,11 +7,20 @@ using their interests, what they've liked/attended/dismissed, and their calendar
 
 ```bash
 pip install -r requirements.txt
+pip install -r requirements-embeddings.txt   # optional: semantic matching
 python -m campusrec.ingest          # ~1.5 min: pulls ~2,000 upcoming events
 python -m uvicorn campusrec.api:app --port 8000
 ```
 
-Open http://localhost:8000. Tests: `python -m pytest`.
+Open http://localhost:8000. Tests: `python -m pytest` (GitHub Actions runs them, then builds and
+smoke-tests the Docker image, on every push).
+
+Or with Docker:
+
+```bash
+docker build -t campusrec .     # add --build-arg WITH_EMBEDDINGS=0 for a ~300 MB TF-IDF-only image
+docker run -p 8000:8000 -v campusrec-data:/app/data --env-file .env campusrec
+```
 
 ## Where the events come from (no student login needed)
 
@@ -116,9 +125,52 @@ Every card has **Google Cal** (prefilled event link) and **.ics** (Apple/Outlook
 
 ## Calendar
 
-Students paste their calendar's private iCal link (Google: Settings → your calendar →
-Integrate calendar → "Secret address in iCal format") or upload an `.ics`. We expand recurring
-classes (RRULE/EXDATE/moved instances, DST-correct) and keep only start, end and title.
+Two ways to tell CampusRec when a student is busy. Both are re-synced with every ingest, and their busy
+times are stored separately (`busy.source`).
+
+**Connect Google Calendar** (`campusrec/google_calendar.py`): OAuth with only the
+`calendar.freebusy` scope ("View your availability in your calendars"). We learn *when* they're
+busy, never what their events are, so clashes read "Clashes with your Google Calendar (2–3 PM)". The OAuth
+state is single-use and bound to the signed-in user; a grant with the calendar box unticked is refused;
+access tokens are refreshed automatically; a grant revoked on Google's side disconnects cleanly; and
+*Disconnect* also revokes the token at Google. To enable it:
+
+1. Google Cloud Console → APIs & Services → enable the **Google Calendar API**.
+2. OAuth consent screen: add the `.../auth/calendar.freebusy` scope; while the app is in "Testing",
+   add the students' Google accounts as test users (up to 100). Going past that means Google's
+   verification for the scope.
+3. Credentials → Create OAuth client ID → *Web application*; authorized redirect URI
+   `<CAMPUSREC_APP_URL>/api/google/callback` (e.g. `http://localhost:8000/api/google/callback`).
+4. Set `CAMPUSREC_GOOGLE_CLIENT_ID` and `CAMPUSREC_GOOGLE_CLIENT_SECRET` and restart.
+
+Refresh tokens are stored in the database as-is, so protect the database file (or add encryption at rest before hosting).
+
+**Paste an iCal link** (any provider) or upload an `.ics`. We expand recurring classes
+(RRULE/EXDATE/moved instances, DST-correct) and keep only start, end and title. The server
+resolves the link's host at every redirect and refuses private, loopback and link-local addresses,
+so a pasted link can't be used to reach internal services or cloud metadata. Downloads are capped at 10 MB.
+
+## Evaluation and benchmarks
+
+`evals/README.md` has the full protocol.
+
+- **Ranking:** `python -m campusrec.evaluate label …` collects graded relevance judgments over a
+  pool drawn from every ranker. `python -m campusrec.evaluate recommender` then reports NDCG@10, P@10 and MRR@10
+  for chronological, TF-IDF-only, embeddings-only and hybrid ranking, with bootstrap confidence intervals.
+- **Extraction:** hand-label real listserv `.eml` files, then `python -m campusrec.evaluate extraction` reports
+  event precision/recall and per-field accuracy for the regex extractor and Claude.
+- **Performance:** `python -m campusrec.bench [--ingest]` gives ranking p50/p95/p99 latency and ingest time per source.
+
+Measured on a Windows laptop (Python 3.11, CPU only), 2026-11-30:
+
+| | |
+|---|---|
+| Ranking, 632 candidate events, 14-day window | p50 144 ms · p95 157 ms · p99 250 ms (12 students × 10 runs) |
+| Same, embeddings switched off | p50 144 ms · p95 151 ms |
+| Full ingest | 33 s (Localist API 30.5 s for 552 events, CampusGroups ICS 2.4 s for 463) |
+
+Embeddings add almost nothing per request because event vectors are cached. The cost is
+rebuilding the TF-IDF index for every request, so caching it per time window is the obvious next speed-up.
 
 ## Layout
 
@@ -130,7 +182,8 @@ campusrec/
   ingest.py                fetch all sources -> SQLite (data/campusrec.db), de-duplicate
   emails.py                club emails -> events (parsing, routing, webhook/IMAP/file import)
   extract.py               Claude structured extraction + offline regex fallback
-  calendar_sync.py         import a student's busy times
+  calendar_sync.py         busy times from iCal links (with private-address blocking)
+  google_calendar.py       Google Calendar OAuth, free/busy sync
   recommender.py           ranking, explanations, conflicts, plans
   embeddings.py            local sentence embeddings, cached in SQLite
   taxonomy.py              canonical topics + keyword classifier
@@ -139,9 +192,13 @@ campusrec/
   scheduler.py             in-process background ingest + digest sending
   auth.py                  accounts, password hashing, cookie sessions, reset tokens
   mailer.py                SMTP sending (or a dev outbox folder)
+  evaluate.py              offline evals: ranking (NDCG/P/MRR + ablation), extraction accuracy
+  bench.py                 ranking latency and ingest timing
   api.py                   FastAPI routes + serves web/
 web/                       single-page UI (vanilla JS)
+evals/                     eval protocol, starter personas, your judgments
 tests/
+Dockerfile, .github/workflows/ci.yml
 ```
 
 ## Accounts (`campusrec/auth.py`)
@@ -151,7 +208,7 @@ session tokens stored hashed with a 30-day expiry, an HttpOnly `SameSite=Lax` co
 (`Secure` when `CAMPUSREC_APP_URL` is https), login rate-limiting per email, and changing your
 password signs out other devices. Every `/api/users/{id}/…` route is only callable by that user.
 The plans calendar feed uses a per-user secret key in the URL instead, since calendar apps can't send cookies.
-Google sign-in (works with Cornell accounts) would be the natural next addition on top of this.
+Signing in with Google would be the natural next addition on top of this; it works with Cornell accounts.
 
 **Password reset:** "Forgot your password?" emails a single-use link (`/?reset=<token>`) that
 works for one hour; using it signs out every existing session. The response is the same whether
@@ -160,12 +217,12 @@ settings, or `CAMPUSREC_MAIL_OUTBOX=<dir>` during development to write emails to
 
 ## Not production-ready yet
 
-- **Calendar link fetch**: the server downloads whatever URL a user pastes. Before hosting publicly, block private/internal IP ranges.
 - **Digest email** needs an SMTP account; until then only the preview works.
+- **Google Calendar** needs an OAuth client, and Google's scope verification beyond 100 test users.
+- **SQLite + in-process scheduler** suit one server; several workers need Postgres and a separate job runner.
 
 ## Roadmap
 
-- **Google Calendar OAuth** with the free/busy scope, instead of pasting a link.
 - **Collaborative filtering** once there are enough users ("students like you went to…"), plus friends' RSVPs.
 - **Push notifications / same-day nudges** on top of the weekly digest.
 - **A bigger embedding model** (or Claude-generated event summaries) once there's an eval set: MiniLM still

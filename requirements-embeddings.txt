@@ -1,0 +1,4 @@
+# Semantic matching (campusrec/embeddings.py). Without it the recommender runs on TF-IDF + topics.
+# ~90MB model download on first run. For a CPU-only torch (much smaller), install torch first:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+sentence-transformers>=3.0
