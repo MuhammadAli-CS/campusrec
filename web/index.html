@@ -4,9 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CampusRec</title>
-  <meta name="description" content="Every public event at Cornell in one place, ranked for you.">
-  <meta name="theme-color" content="#b31b1b">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23b31b1b'/%3E%3Crect x='7' y='9' width='18' height='16' rx='3' fill='none' stroke='white' stroke-width='2.4'/%3E%3Cpath d='M7 14h18M12 6v5M20 6v5' stroke='white' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <meta name="description" content="Every public event at Cornell in one place, sorted for you.">
+  <meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171613" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23b31b1b'/%3E%3Ctext x='16' y='22.5' font-family='Georgia,serif' font-size='18' font-weight='700' fill='white' text-anchor='middle'%3EC%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
   <script>
     // Apply the saved theme before first paint so the page doesn't flash.
     try { const t = localStorage.getItem("campusrec-theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
@@ -16,225 +20,236 @@
 <body>
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
-      <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/></symbol>
+      <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 4.5h11v15.5L12 16.2 6.5 20z"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.2 4.2L19 7"/></symbol>
-      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
-      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
-      <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0113 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></symbol>
-      <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.7 5.5-4.7s4.9 1.7 5.5 4.7"/><path d="M15.5 5.6a3 3 0 010 5.8M17.5 14.6c1.6.6 2.6 2.1 3 4.4"/></symbol>
-      <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
-      <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5L12 3.5l4 4"/><path d="M6 11v7.5A1.5 1.5 0 007.5 20h9a1.5 1.5 0 001.5-1.5V11"/></symbol>
-      <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4.5A1.5 1.5 0 0116.5 20h-11A1.5 1.5 0 014 18.5v-11A1.5 1.5 0 015.5 6H10"/></symbol>
-      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3M19.5 4v4.5H15"/></symbol>
-      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.5 12h-2M21.5 12h-2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
-      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 019.5 4.5a8 8 0 1010 10z"/></symbol>
-      <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 000-17z" fill="currentColor" stroke="none"/></symbol>
-      <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V19a1 1 0 01-1 1h-4.5v-5h-5v5H5a1 1 0 01-1-1z"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle cx="4.75" cy="6.5" r="1"/><circle cx="4.75" cy="12" r="1"/><circle cx="4.75" cy="17.5" r="1"/></symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
       <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/></symbol>
-      <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></symbol>
-      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="M4 7l8 6 8-6"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
     </defs>
   </svg>
 
   <header class="topbar">
-    <a class="brand" href="/" aria-label="CampusRec home">
-      <span class="logo" aria-hidden="true"><svg><use href="#i-cal"/></svg></span>
-      <span>CampusRec</span>
-      <span class="pill">Cornell</span>
-    </a>
-    <nav class="tabs" id="tabs" hidden aria-label="Sections">
-      <button class="tab active" data-tab="feed"><svg><use href="#i-home"/></svg><span>For you</span></button>
-      <button class="tab" data-tab="plans"><svg><use href="#i-cal"/></svg><span>My plans</span><span class="count" id="plans-count" hidden></span></button>
-      <button class="tab" data-tab="search"><svg><use href="#i-search"/></svg><span>Search</span></button>
-      <button class="tab" data-tab="settings"><svg><use href="#i-user"/></svg><span>Profile</span></button>
-    </nav>
-    <div class="top-actions">
-      <span class="status" id="status">Loading…</span>
-      <button class="icon-btn" id="refresh" title="Pull the latest events from every source" aria-label="Refresh events" hidden>
-        <svg><use href="#i-refresh"/></svg>
-      </button>
-      <button class="icon-btn" id="theme" title="Theme: match system" aria-label="Change theme"><svg><use href="#i-auto"/></svg></button>
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="CampusRec home">CampusRec<span class="brand-sub">Cornell</span></a>
+      <nav class="nav" id="nav" hidden aria-label="Sections">
+        <button class="nav-link" data-tab="feed"><svg><use href="#i-list"/></svg><span>For you</span></button>
+        <button class="nav-link nav-search-tab" data-tab="search"><svg><use href="#i-search"/></svg><span>Search</span></button>
+        <button class="nav-link" data-tab="plans"><svg><use href="#i-cal"/></svg><span>My plans</span><span class="badge" id="plans-count" hidden></span></button>
+        <button class="nav-link" data-tab="settings"><svg><use href="#i-user"/></svg><span>Profile</span></button>
+      </nav>
+      <label class="top-search" id="top-search" hidden>
+        <svg><use href="#i-search"/></svg>
+        <input id="top-q" type="search" placeholder="Search events" aria-label="Search events" autocomplete="off">
+        <kbd>/</kbd>
+      </label>
     </div>
   </header>
 
   <main>
-    <div class="auth-layout" id="auth" hidden>
-      <div class="hero">
-        <p class="eyebrow">For Cornell students</p>
-        <h1>Never miss an event you'd actually go to.</h1>
-        <p class="lede">The university calendar, every club on CampusGroups and your club listservs, in one feed ranked for you, with clashes against your class schedule flagged.</p>
-        <ul class="perks">
-          <li><span class="perk-icon"><svg><use href="#i-sparkle"/></svg></span><div><strong>Ranked for you.</strong> Learns from what you save, go to and skip.</div></li>
-          <li><span class="perk-icon"><svg><use href="#i-cal"/></svg></span><div><strong>Knows your schedule.</strong> Flags events that clash with your classes.</div></li>
-          <li><span class="perk-icon"><svg><use href="#i-mail"/></svg></span><div><strong>Sunday digest.</strong> Your week's plans and best picks, in your inbox.</div></li>
-        </ul>
-        <p class="hero-stat" id="hero-stat" hidden></p>
+    <!-- Signed out -->
+    <div class="auth" id="auth" hidden>
+      <div class="auth-copy">
+        <h1 class="display">Every event at Cornell, sorted for&nbsp;you.</h1>
+        <p class="lede">We collect the university calendar, every CampusGroups club and the club emails you forward,
+          then put the ones you'd actually go to first, and tell you when something clashes with class.</p>
+        <p class="muted" id="hero-stat" hidden></p>
       </div>
 
-      <div class="auth-cards">
-        <section id="onboarding" class="card auth-card" hidden>
-          <h2>Create your account</h2>
+      <div class="auth-box">
+        <section id="onboarding" hidden>
+          <h2>Create an account</h2>
           <form id="ob-form" autocomplete="on">
-            <div class="two">
-              <label>Email <input id="ob-email" type="email" autocomplete="email" required placeholder="netid@cornell.edu"></label>
-              <label>Password <input id="ob-password" type="password" autocomplete="new-password" required minlength="8" placeholder="8+ characters"></label>
-            </div>
-            <label>Your name <input id="ob-name" maxlength="80" autocomplete="name" placeholder="Big Red Bear"></label>
-            <div class="label">What are you into? <span class="muted">Pick a few</span></div>
-            <div class="chips" id="ob-chips"></div>
-            <label>Anything else? <input id="ob-extra" placeholder="e.g. robotics, jazz, Korean food, consulting"></label>
-            <button class="primary wide" id="ob-start" type="submit">Create account &amp; show my events</button>
+            <label>Email <input id="ob-email" type="email" autocomplete="email" required placeholder="netid@cornell.edu"></label>
+            <label>Password <input id="ob-password" type="password" autocomplete="new-password" required minlength="8" placeholder="At least 8 characters"></label>
+            <label>First name <span class="optional">optional</span><input id="ob-name" maxlength="80" autocomplete="given-name"></label>
+            <fieldset>
+              <legend>What are you into? <span class="optional">pick a few</span></legend>
+              <div class="tags-pick" id="ob-chips"></div>
+            </fieldset>
+            <label>Anything else? <input id="ob-extra" placeholder="robotics, jazz, Korean food…"></label>
+            <button class="btn primary wide" type="submit">Show my events</button>
           </form>
-          <p class="muted swap">Already have an account? <a href="#" id="show-login">Sign in</a></p>
+          <p class="switch-auth">Already have an account? <a href="#" id="show-login">Sign in</a></p>
         </section>
 
-        <section id="login" class="card auth-card" hidden>
-          <h2>Welcome back</h2>
+        <section id="login" hidden>
+          <h2>Sign in</h2>
           <form id="login-form" autocomplete="on">
             <label>Email <input id="login-email" type="email" autocomplete="email" required></label>
             <label>Password <input id="login-password" type="password" autocomplete="current-password" required></label>
-            <button class="primary wide" type="submit">Sign in</button>
+            <button class="btn primary wide" type="submit">Sign in</button>
           </form>
-          <p class="muted swap">New here? <a href="#" id="show-signup">Create an account</a> · <a href="#" id="show-forgot">Forgot your password?</a></p>
+          <p class="switch-auth"><a href="#" id="show-forgot">Forgot your password?</a></p>
+          <p class="switch-auth">New here? <a href="#" id="show-signup">Create an account</a></p>
         </section>
 
-        <section id="forgot" class="card auth-card" hidden>
+        <section id="forgot" hidden>
           <h2>Reset your password</h2>
-          <p class="muted">We'll email you a link that works for one hour.</p>
+          <p class="muted">We'll email you a link. It works for an hour.</p>
           <form id="forgot-form">
             <label>Email <input id="forgot-email" type="email" autocomplete="email" required></label>
-            <button class="primary wide" type="submit">Send reset link</button>
+            <button class="btn primary wide" type="submit">Send reset link</button>
           </form>
-          <p class="muted" id="forgot-status"></p>
-          <p class="muted swap"><a href="#" id="forgot-back">Back to sign in</a></p>
+          <p class="note" id="forgot-status"></p>
+          <p class="switch-auth"><a href="#" id="forgot-back">Back to sign in</a></p>
         </section>
 
-        <section id="reset" class="card auth-card" hidden>
+        <section id="reset" hidden>
           <h2>Choose a new password</h2>
           <form id="reset-form">
             <label>New password <input id="reset-password" type="password" autocomplete="new-password" required minlength="8"></label>
-            <button class="primary wide" type="submit">Set password &amp; sign in</button>
+            <button class="btn primary wide" type="submit">Save and sign in</button>
           </form>
         </section>
       </div>
     </div>
 
+    <!-- Signed in -->
     <div id="app" hidden>
       <section data-panel="feed">
-        <div class="page-head">
-          <div>
-            <h1 id="greeting">For you</h1>
-            <p class="muted" id="feed-summary"></p>
-          </div>
-          <div class="seg" id="sort" role="group" aria-label="Sort">
-            <button class="on" data-sort="best">Best match</button>
-            <button data-sort="soonest">Soonest</button>
-          </div>
-        </div>
-        <div class="filters">
-          <div class="seg scroll" id="when" role="group" aria-label="When">
-            <button data-when="today">Today</button>
-            <button data-when="tomorrow">Tomorrow</button>
-            <button data-when="weekend">This weekend</button>
-            <button class="on" data-days="7">7 days</button>
-            <button data-days="14">14 days</button>
-            <button data-days="30">30 days</button>
-          </div>
-          <div class="toggles">
-            <label class="switch-label"><input type="checkbox" id="free-only"><span class="switch"></span> Free only</label>
-            <label class="switch-label"><input type="checkbox" id="hide-conflicts"><span class="switch"></span> Hide clashes</label>
-          </div>
-        </div>
-        <div class="chips small scroll-row" id="topic-filter"></div>
-        <div id="feed" class="list"></div>
-      </section>
+        <header class="page-head">
+          <h1 class="display" id="feed-title">This week</h1>
+          <p class="lede" id="feed-lede"></p>
+        </header>
 
-      <section data-panel="plans" hidden>
-        <div class="page-head">
-          <div>
-            <h1>My plans</h1>
-            <p class="muted" id="plans-summary"></p>
-          </div>
+        <div class="toolbar">
+          <label class="select">
+            <span class="sr-only">When</span>
+            <select id="when">
+              <option value="when:today">Today</option>
+              <option value="when:tomorrow">Tomorrow</option>
+              <option value="when:weekend">This weekend</option>
+              <option value="days:7" selected>Next 7 days</option>
+              <option value="days:14">Next 2 weeks</option>
+              <option value="days:30">Next 30 days</option>
+            </select>
+          </label>
+          <button class="btn" id="filters-btn" aria-expanded="false" aria-controls="filters">
+            <svg><use href="#i-sliders"/></svg>Filters<span class="count" id="filter-count" hidden></span>
+          </button>
+          <span class="toolbar-note" id="data-note"></span>
         </div>
-        <div class="callout">
-          <svg><use href="#i-cal"/></svg>
-          <div>
-            <strong>Put your plans in your own calendar.</strong>
-            Subscribe to this link in Google Calendar or Apple Calendar and it stays up to date.
-            <div class="copy-row"><code class="addr" id="plans-ics"></code><button class="small" id="copy-ics">Copy</button></div>
+
+        <div class="filters" id="filters" hidden>
+          <div class="filter-row">
+            <label class="check"><input type="checkbox" id="free-only"> Free events only</label>
+            <label class="check"><input type="checkbox" id="hide-conflicts"> Hide events that clash with my calendar</label>
           </div>
+          <div class="filter-topics">
+            <span class="filter-label">Topics</span>
+            <div class="topic-grid" id="topic-filter"></div>
+          </div>
+          <button class="link-btn" id="clear-filters">Clear filters</button>
         </div>
-        <h2 class="section-title">Going</h2>
-        <div id="plans" class="list"></div>
-        <h2 class="section-title">Saved for later</h2>
-        <div id="saved" class="list"></div>
+
+        <div id="feed"></div>
       </section>
 
       <section data-panel="search" hidden>
-        <div class="page-head"><div><h1>Search</h1><p class="muted">Everything in the next 30 days, soonest first.</p></div></div>
-        <div class="search-box"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search titles, clubs, topics…" aria-label="Search events"><kbd>/</kbd></div>
-        <div id="results" class="list"></div>
+        <header class="page-head">
+          <h1 class="display">Search</h1>
+          <p class="lede">Everything in the next 30 days, soonest first.</p>
+        </header>
+        <label class="search-field">
+          <svg><use href="#i-search"/></svg>
+          <input id="q" type="search" placeholder="Try “pottery”, “career fair” or a club name" aria-label="Search events" autocomplete="off">
+        </label>
+        <div id="results"></div>
+      </section>
+
+      <section data-panel="plans" hidden>
+        <header class="page-head">
+          <h1 class="display">My plans</h1>
+          <p class="lede" id="plans-summary"></p>
+        </header>
+        <h2 class="section-title">Going</h2>
+        <div id="plans"></div>
+        <h2 class="section-title">Saved for later</h2>
+        <div id="saved"></div>
+        <aside class="subscribe">
+          <h3>See your plans in your own calendar</h3>
+          <p class="muted">Subscribe to this link in Google Calendar (<em>Other calendars → From URL</em>) or Apple Calendar. It stays up to date as you add plans.</p>
+          <div class="copy-row"><code id="plans-ics"></code><button class="btn small" id="copy-ics">Copy</button></div>
+        </aside>
       </section>
 
       <section data-panel="settings" hidden>
-        <div class="page-head"><div><h1>Profile</h1><p class="muted" id="account-email"></p></div></div>
-        <div class="settings-grid">
-          <div class="card">
+        <header class="page-head">
+          <h1 class="display">Profile</h1>
+          <p class="lede" id="account-email"></p>
+        </header>
+
+        <div class="settings">
+          <section class="setting">
             <h2>Interests</h2>
-            <p class="muted">These seed your feed. It also learns from what you save, go to and skip.</p>
-            <div class="chips" id="set-chips"></div>
-            <label>More, in your own words <textarea id="set-interests" rows="3" placeholder="robotics, jazz, Korean food"></textarea></label>
-            <button class="primary" id="save-interests">Save interests</button>
-          </div>
-          <div class="card">
-            <h2>Calendar</h2>
-            <p class="muted">Connect your calendar so we can flag events that clash with your classes and plans.</p>
-            <div class="google-cal" id="google-cal"></div>
-            <p class="muted small-note" id="ical-intro">Or paste any calendar's private iCal link (Outlook, Apple, or Google: Settings → your calendar →
-              <em>Integrate calendar</em> → <em>Secret address in iCal format</em>). We only store start/end times and titles.</p>
-            <label>iCal link <input id="cal-url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
-            <div class="row">
-              <button class="primary" id="cal-connect">Connect</button>
-              <label class="file">or upload .ics <input type="file" id="cal-file" accept=".ics,text/calendar"></label>
-              <button class="ghost" id="cal-disconnect">Disconnect</button>
-            </div>
-            <div class="status-line" id="cal-status"></div>
-          </div>
-          <div class="card">
-            <h2>Weekly digest</h2>
-            <p class="muted">Every Sunday evening: what you're going to and the week's best picks, in your inbox.
-              <a id="digest-preview" href="#" target="_blank" rel="noopener">Preview this week's</a>.</p>
-            <label>Email <input id="set-email" type="email" placeholder="netid@cornell.edu"></label>
-            <label class="switch-label"><input type="checkbox" id="set-digest"><span class="switch"></span> Send me the weekly digest</label>
-            <div class="row" style="margin-top:14px">
-              <button class="primary" id="save-digest">Save</button>
-              <span class="muted" id="digest-status"></span>
-            </div>
-          </div>
-          <div class="card">
-            <h2>Club emails</h2>
-            <p class="muted">Lots of club events only go out on listservs. Forward them here and we'll pull the events out.
-              They're only shown to you.</p>
-            <div id="inbox-setup"></div>
-            <label>Paste an announcement email (the full source, or just the text)
-              <textarea id="email-raw" rows="6" placeholder="Subject: [AI Club] Intro to LLMs workshop&#10;&#10;Join us this Thursday 6-8pm in Gates G01. Free pizza!"></textarea></label>
-            <button class="primary" id="email-submit">Find events</button>
-            <div class="email-log" id="email-log"></div>
-          </div>
-          <div class="card">
-            <h2>Account</h2>
-            <form id="password-form">
-              <div class="two">
-                <label>Current password <input id="pw-current" type="password" autocomplete="current-password" required></label>
-                <label>New password <input id="pw-new" type="password" autocomplete="new-password" required minlength="8"></label>
-              </div>
+            <p class="muted">These shape your feed. It also learns from what you save, go to and hide.</p>
+            <div class="tags-pick" id="set-chips"></div>
+            <label>In your own words <textarea id="set-interests" rows="2" placeholder="robotics, jazz, Korean food"></textarea></label>
+            <button class="btn primary" id="save-interests">Save interests</button>
+          </section>
+
+          <section class="setting">
+            <h2>Your calendar</h2>
+            <p class="muted">Connect it and we'll warn you when an event overlaps a class or something you've planned.</p>
+            <div id="google-cal"></div>
+            <details class="more" id="ical-details">
+              <summary>Use an iCal link or .ics file instead</summary>
+              <p class="muted">Outlook, Apple, or Google (Settings → your calendar → <em>Integrate calendar</em> → <em>Secret address in iCal format</em>). We keep only start/end times and titles.</p>
+              <label>iCal link <input id="cal-url" placeholder="https://…/basic.ics"></label>
               <div class="row">
-                <button type="submit">Change password</button>
-                <button class="ghost danger" type="button" id="signout">Sign out</button>
+                <button class="btn" id="cal-connect">Connect link</button>
+                <label class="btn file">Upload .ics<input type="file" id="cal-file" accept=".ics,text/calendar"></label>
+                <button class="link-btn" id="cal-disconnect">Remove</button>
               </div>
+              <p class="note" id="cal-status"></p>
+            </details>
+          </section>
+
+          <section class="setting">
+            <h2>Sunday email</h2>
+            <p class="muted">Each Sunday evening: what you're going to this week, plus the best picks.
+              <a id="digest-preview" href="#" target="_blank" rel="noopener">See this week's</a></p>
+            <label>Send it to <input id="set-email" type="email" placeholder="netid@cornell.edu"></label>
+            <label class="check"><input type="checkbox" id="set-digest"> Email me every Sunday</label>
+            <div class="row">
+              <button class="btn primary" id="save-digest">Save</button>
+              <span class="note" id="digest-status"></span>
+            </div>
+          </section>
+
+          <section class="setting">
+            <h2>Club emails</h2>
+            <p class="muted">Lots of club events only go out by email. Forward them here and we'll add the events to your feed. Only you see them.</p>
+            <div id="inbox-setup"></div>
+            <label>Or paste one in
+              <textarea id="email-raw" rows="5" placeholder="Subject: [AI Club] Intro to LLMs workshop&#10;&#10;Join us this Thursday 6–8pm in Gates G01. Free pizza!"></textarea></label>
+            <button class="btn" id="email-submit">Find events in this email</button>
+            <div class="email-log" id="email-log"></div>
+          </section>
+
+          <section class="setting">
+            <h2>Account</h2>
+            <form id="password-form" class="row-form">
+              <label>Current password <input id="pw-current" type="password" autocomplete="current-password" required></label>
+              <label>New password <input id="pw-new" type="password" autocomplete="new-password" required minlength="8"></label>
+              <button class="btn" type="submit">Change password</button>
             </form>
-          </div>
+            <div class="row account-row">
+              <label class="select inline">Appearance
+                <select id="theme">
+                  <option value="auto">Match my device</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              <button class="btn" id="refresh">Refresh events now</button>
+              <button class="link-btn danger" id="signout">Sign out</button>
+            </div>
+            <p class="note" id="status"></p>
+          </section>
         </div>
       </section>
     </div>
