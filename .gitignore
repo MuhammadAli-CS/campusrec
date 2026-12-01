@@ -5,3 +5,6 @@ data/
 .venv/
 .env
 .claude/
+
+# Real people's email (and labels quoting it): never commit
+evals/emails/

@@ -1,0 +1,15 @@
+{
+  "_note": "Starter interest profiles for `python -m campusrec.evaluate label`. Edit freely; add your own.",
+  "ml-hiker": "machine learning, hiking, free food",
+  "premed-volunteer": "pre-med, volunteering, global health",
+  "startup-founder": "startups, venture capital, product design",
+  "theater-kid": "theater, a cappella, improv comedy",
+  "finance-recruiting": "investment banking, consulting, career fairs",
+  "climate-activist": "climate, sustainability, policy debates",
+  "gamer": "esports, board games, anime",
+  "south-asian-culture": "Diwali, bhangra, South Asian food",
+  "grad-researcher": "research seminars, statistics, writing",
+  "outdoors": "rock climbing, skiing, outdoor trips",
+  "faith": "Bible study, worship, community service",
+  "artist": "pottery, painting, gallery openings"
+}
