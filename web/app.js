@@ -56,6 +56,11 @@ function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+// replaceChildren() would print a null as the text "null"; skip the optional bits instead.
+function fill(target, ...kids) {
+  target.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+}
+
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
@@ -98,7 +103,7 @@ function reasonText(e) {
   const rs = e.reasons || [];
   for (const r of rs) {
     const m = r.match(/^Close to your interest: (.+)$/);
-    if (m) return `You're into ${m[1]}`;
+    if (m) return `You said you're into ${m[1]}`;
     if (r === "From your mailing lists") return "From a club email you get";
     if (r.startsWith("You liked ") || r.startsWith("You usually ")) return r;
     if (r === "Similar to events you liked") return "Like other events you saved";
@@ -117,6 +122,14 @@ function shortPlace(loc) {
   const parts = loc.split(",").map((s) => s.trim()).filter(Boolean)
     .filter((p) => !/^(ithaca|ny \d{5}|new york \d{5}|united states|usa)$/i.test(p) && !/^ny\s*\d{5}/i.test(p));
   return parts.slice(0, 2).join(", ").replace(/, \d+ [\w .]+ (Ave|St|Rd|Road|Street|Avenue|Dr|Drive|Way|Pl)\.?$/i, "");
+}
+
+// Reads as a phrase rather than a dotted list: "Uris Hall, hosted by Cornell AI Club".
+function metaLine(e) {
+  const place = shortPlace(e.location);
+  if (place && e.organizer) return `${place}, hosted by ${e.organizer}`;
+  if (e.organizer) return `Hosted by ${e.organizer}`;
+  return place;
 }
 
 function clashText(e) {
@@ -186,7 +199,7 @@ function eventRow(e, { variant = "agenda", onChange } = {}) {
   const desc = (e.description || "").replace(/\s+/g, " ").trim();
   const why = reasonText(e);
   const clash = clashText(e);
-  const meta = [shortPlace(e.location), e.organizer].filter(Boolean).join(" · ");
+  const meta = metaLine(e);
 
   const when = pick
     ? el("div", { class: "ev-when stack" },
@@ -262,18 +275,90 @@ function skeletons(n = 5) {
     el("div", {})));
 }
 
+const dayAnchor = (iso) => `day-${dayKey(iso).replace(/\//g, "-")}`;
+
+// Planner layout: each day's date sits in a left gutter beside that day's events.
 function agenda(events, opts = {}) {
-  const nodes = [];
-  let last = null;
+  const groups = new Map();
   for (const e of [...events].sort((a, b) => a.start.localeCompare(b.start))) {
     const key = dayKey(e.start);
-    if (key !== last) {
-      nodes.push(el("h3", { class: "day-head" }, el("strong", {}, dayName(e.start)), ` · ${fmt(e.start, { month: "long", day: "numeric" })}`));
-      last = key;
-    }
-    nodes.push(eventRow(e, opts));
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
   }
-  return nodes;
+  return [...groups.values()].map((day) => {
+    const first = day[0].start;
+    const name = dayName(first);
+    return el("section", { class: "day", id: dayAnchor(first) },
+      el("h3", { class: "day-gutter" },
+        el("span", { class: "dname" }, name),
+        el("span", { class: "dnum" }, fmt(first, { day: "numeric" })),
+        el("span", { class: "dmon" }, name === "Today" || name === "Tomorrow"
+          ? `${fmt(first, { weekday: "short" })}, ${fmt(first, { month: "short" })}` : fmt(first, { month: "short" })),
+        // one-line form for narrow screens
+        el("span", { class: "dfull" }, (name === "Today" || name === "Tomorrow" ? `${name}, ` : "")
+          + fmt(first, { weekday: "long", month: "short", day: "numeric" }))),
+      el("div", { class: "day-events" }, day.map((e) => eventRow(e, opts))));
+  });
+}
+
+/* ---------- your week ---------- */
+
+const STRIP_FROM = 8 * 60, STRIP_TO = 24 * 60;   // 8 AM to midnight, campus time
+const campusMinutes = (iso) => {
+  const [h, m] = fmt(iso, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).split(":").map(Number);
+  return h * 60 + m;
+};
+
+// Where a span sits on one day's 8 AM–midnight column, as top/height percentages.
+function placeOnDay(startIso, endIso, key) {
+  if (dayKey(startIso) !== key) return null;
+  const s = Math.max(campusMinutes(startIso), STRIP_FROM);
+  const e = Math.min(dayKey(endIso) === key ? campusMinutes(endIso) : STRIP_TO, STRIP_TO);
+  if (e <= s) return null;
+  const span = STRIP_TO - STRIP_FROM;
+  return { top: ((s - STRIP_FROM) / span) * 100, height: Math.max(((e - s) / span) * 100, 2.5) };
+}
+
+function renderWeek(events, busy, pickIds) {
+  const box = $("#week");
+  const days = Array.from({ length: 7 }, (_, i) => new Date(Date.now() + i * 864e5).toISOString());
+  const timed = events.filter((e) => !e.all_day);
+  const cols = days.map((iso) => {
+    const key = dayKey(iso);
+    const dayEvents = timed.filter((e) => dayKey(e.start) === key);
+    const dayBusy = busy.map((b) => ({ b, pos: placeOnDay(b.start, b.end, key) })).filter((x) => x.pos);
+    const busyHours = Math.round(dayBusy.reduce((h, { b }) => h + (new Date(b.end) - new Date(b.start)) / 36e5, 0));
+    const name = dayName(iso);
+    return el("button", {
+      class: "week-day" + (name === "Today" ? " is-today" : ""), type: "button",
+      "aria-label": `${name} ${fmt(iso, { month: "long", day: "numeric" })}: ${plural(dayEvents.length, "event")} for you`
+        + (busy.length ? `, about ${plural(busyHours, "hour")} busy` : ""),
+      onclick: () => {
+        const target = document.getElementById(dayAnchor(iso));
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+        else toast(dayEvents.length ? "That day's events are in Top picks." : `Nothing picked for ${name === "Today" || name === "Tomorrow" ? name.toLowerCase() : name} yet.`);
+      },
+    },
+      el("span", { class: "wd" }, name === "Today" ? "Today" : fmt(iso, { weekday: "short" })),
+      el("span", { class: "dn" }, fmt(iso, { day: "numeric" })),
+      el("span", { class: "track", "aria-hidden": "true" },
+        dayBusy.map(({ b, pos }) => el("i", { class: "busy", style: `top:${pos.top}%;height:${pos.height}%`,
+          title: `${b.source === "google" ? "Busy" : b.summary}, ${hm(b.start)}–${hm(b.end)}` })),
+        dayEvents.map((e) => {
+          const pos = placeOnDay(e.start, e.end, key);
+          return pos ? el("i", { class: "ev-mark" + (pickIds.has(e.id) ? " pick" : "") + (e.conflicts?.length ? " clashing" : ""),
+            style: `top:${pos.top}%;height:${pos.height}%`, title: `${e.title}, ${hm(e.start)}` }) : null;
+        })),
+      el("span", { class: "cnt" }, dayEvents.length ? String(dayEvents.length) : "–"));
+  });
+  box.replaceChildren(
+    el("div", { class: "week-grid" }, cols),
+    el("p", { class: "week-key" },
+      el("span", { class: "key-item" }, el("i", { class: "key-pick" }), "Top picks"),
+      el("span", { class: "key-item" }, el("i", { class: "key-ev" }), "Other events for you"),
+      busy.length ? el("span", { class: "key-item" }, el("i", { class: "key-busy" }), "Busy on your calendar")
+        : el("a", { href: "#", onclick: (ev) => { ev.preventDefault(); showTab("settings"); } }, "Connect your calendar to see when you're free"),
+      el("em", { class: "span-note" }, "Each day runs 8 AM to midnight")));
 }
 
 function renderAgenda(container, events, empty, opts = {}) {
@@ -316,7 +401,7 @@ function openDetail(e, opts = {}) {
     },
   }, e.feedback === kind ? icon("check") : null, e.feedback === kind ? onLabel : label);
 
-  $("#detail-body").replaceChildren(
+  fill($("#detail-body"),
     e.image_url ? el("img", { class: "detail-hero", src: e.image_url, alt: "", onerror: (ev) => ev.target.remove() }) : null,
     el("div", { class: "detail-inner" },
       el("div", { class: "detail-top" },
@@ -423,6 +508,7 @@ async function loadFeed() {
     if ($("#hide-conflicts").checked) recs = recs.filter((e) => !e.conflicts.length);
     feedLede(recs.length);
     if (!recs.length) {
+      loadWeek(recs, new Set(), seq);
       const filtered = activeFilterCount() > 0;
       feed.replaceChildren(emptyState("Nothing here yet",
         filtered ? "Try clearing a filter or looking further ahead." : "Try looking further ahead.",
@@ -432,19 +518,30 @@ async function loadFeed() {
     const onChange = (e, kind, row) => { if (kind === "dismissed" || kind === "going") removeRow(row); };
     const nPicks = recs.length > 8 ? 5 : Math.min(3, recs.length);
     const picks = recs.slice(0, nPicks);
+    loadWeek(recs, new Set(picks.map((e) => e.id)), seq);
     const rest = recs.slice(nPicks);
     // Exhibits and other all-day items run for weeks; listing them every day would bury the timed events.
     const timed = rest.filter((e) => !e.all_day);
     const allDay = rest.filter((e) => e.all_day);
-    feed.replaceChildren(
-      el("h2", { class: "section-title" }, "Top picks", el("span", { class: "aside" }, "best match first")),
-      ...picks.map((e) => eventRow(e, { variant: "pick", onChange })),
-      timed.length ? el("h2", { class: "section-title" }, "Also worth a look", el("span", { class: "aside" }, "by day")) : null,
+    fill(feed,
+      el("h2", { class: "section-title" }, "Top picks", el("span", { class: "aside" }, "Best match first")),
+      el("div", { class: "picks" }, picks.map((e) => eventRow(e, { variant: "pick", onChange }))),
+      timed.length ? el("h2", { class: "section-title" }, "Also worth a look", el("span", { class: "aside" }, "Day by day")) : null,
       ...(timed.length ? agenda(timed, { onChange }) : []),
-      allDay.length ? el("h2", { class: "section-title" }, "Exhibits & all-day", el("span", { class: "aside" }, "drop in any time")) : null,
-      ...allDay.map((e) => eventRow(e, { variant: "allday", onChange })),
+      allDay.length ? el("h2", { class: "section-title" }, "Exhibits and all-day events", el("span", { class: "aside" }, "Drop in any time")) : null,
+      allDay.length ? el("div", { class: "allday" }, allDay.map((e) => eventRow(e, { variant: "allday", onChange }))) : null,
     );
   } catch (err) { if (seq === feedSeq) feed.replaceChildren(emptyState("Couldn't load your events", err.message)); }
+}
+
+// The week strip always covers the next 7 days, whatever window the list below shows.
+async function loadWeek(recs, pickIds, seq) {
+  try {
+    const weekRecs = state.when === "days:7" ? recs
+      : await api(`/api/users/${state.userId}/recommendations?${feedQuery().replace(/(^|&)(when|days)=[^&]*/g, "")}&days=7`);
+    const busy = await api(`/api/users/${state.userId}/busy?days=7`);
+    if (seq === feedSeq) renderWeek(weekRecs, busy, pickIds);
+  } catch { $("#week").replaceChildren(); }
 }
 
 function removeRow(row) {
@@ -576,7 +673,7 @@ async function handleGoogleReturn() {
 
 function renderInboxSetup() {
   const addr = state.user.inbox_address;
-  $("#inbox-setup").replaceChildren(addr
+  fill($("#inbox-setup"), addr
     ? el("div", {},
         el("div", {}, "Forward to ", el("code", { class: "addr" }, addr)),
         el("ol", { class: "steps" },

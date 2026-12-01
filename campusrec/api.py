@@ -418,6 +418,16 @@ def saved(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     return _with_calendar_links(recommender.saved(conn, user_id))
 
 
+@app.get("/api/users/{user_id}/busy")
+def busy(user_id: int, days: int = 7, _owner=Depends(require_owner), conn=Depends(get_conn)):
+    """Busy times from their connected calendars, for the week view. Google ones carry no titles."""
+    now = db.utcnow()
+    rows = conn.execute(
+        "SELECT start, end, summary, source FROM busy WHERE user_id = ? AND end > ? AND start < ? ORDER BY start",
+        (user_id, db.iso(now - timedelta(days=1)), db.iso(now + timedelta(days=max(1, min(days, 31))))))
+    return [dict(r) for r in rows]
+
+
 @app.get("/api/users/{user_id}/digest", response_class=HTMLResponse)
 def digest_preview(user_id: int, _owner=Depends(require_owner), conn=Depends(get_conn)):
     """The weekly email as it would be sent right now."""

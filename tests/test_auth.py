@@ -59,6 +59,14 @@ def test_login_logout(client):
     assert r.status_code == 200 and client.get(f"/api/users/{uid}").status_code == 200
 
 
+def test_busy_endpoint_is_owner_only(client):
+    ada = signup(client).json()["id"]
+    assert client.get(f"/api/users/{ada}/busy").json() == []
+    client.post("/api/auth/logout")
+    signup(client, email="bob@cornell.edu", name="Bob")
+    assert client.get(f"/api/users/{ada}/busy").status_code == 403
+
+
 def test_users_cannot_touch_each_other(client):
     ada = signup(client).json()["id"]
     client.post("/api/auth/logout")
