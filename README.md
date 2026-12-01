@@ -161,16 +161,18 @@ so a pasted link can't be used to reach internal services or cloud metadata. Dow
   event precision/recall and per-field accuracy for the regex extractor and Claude.
 - **Performance:** `python -m campusrec.bench [--ingest]` gives ranking p50/p95/p99 latency and ingest time per source.
 
-Measured on a Windows laptop (Python 3.11, CPU only), 2026-11-30:
+Measured on a Windows laptop (Python 3.11, CPU only), 12 students × 10 runs, 14-day window:
 
-| | |
-|---|---|
-| Ranking, 632 candidate events, 14-day window | p50 144 ms · p95 157 ms · p99 250 ms (12 students × 10 runs) |
-| Same, embeddings switched off | p50 144 ms · p95 151 ms |
-| Full ingest | 33 s (Localist API 30.5 s for 552 events, CampusGroups ICS 2.4 s for 463) |
+| | p50 | p95 | p99 |
+|---|---|---|---|
+| Ranking ~650 candidate events, before (2026-11-30) | 144 ms | 157 ms | 250 ms |
+| **After caching the TF-IDF index (2026-12-01)** | **24 ms** | **26 ms** | **27 ms** |
+| Same, embeddings switched off | 18 ms | 26 ms | 36 ms |
+| Full ingest | 33 s (Localist API 30.5 s for 552 events, CampusGroups ICS 2.4 s for 463) | | |
 
-Embeddings add almost nothing per request because event vectors are cached. The cost is
-rebuilding the TF-IDF index for every request, so caching it per time window is the obvious next speed-up.
+Profiling showed half of each request went into re-fitting TF-IDF and about a sixth into building
+"why" explanations for every candidate. Now the index is fitted once per corpus (keyed on a hash of
+the indexed text, so an ingest invalidates it) and explanations are built only for returned events.
 
 ## Layout
 

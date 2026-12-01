@@ -12,14 +12,17 @@ Each event is scored for a student from several signals, added up:
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import sqlite3
+import threading
 from bisect import bisect_left
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict, defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
+from scipy.sparse import vstack as sp_vstack
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 from . import config, db, embeddings
@@ -189,10 +192,9 @@ def recommend(conn: sqlite3.Connection, user_id: int, days: int = 14, limit: int
     neg = [e for e in history if feedback[e["id"]] == "dismissed"]
 
     # --- words
-    vectorizer = TfidfVectorizer(stop_words="english", sublinear_tf=True, ngram_range=(1, 2),
-                                 min_df=1, max_features=60000)
-    vectorizer.fit([event_doc(e) for e in candidates + history])
-    X = vectorizer.transform([event_doc(e) for e in candidates])
+    index = tfidf_index(conn, since)
+    vectorizer = index.vectorizer
+    X = index.rows(candidates)
     profile = _build_profile(vectorizer, interests, pos, neg)
     has_profile = profile is not None
     word_sims = X @ profile if has_profile else np.zeros(X.shape[0])
@@ -228,7 +230,6 @@ def recommend(conn: sqlite3.Connection, user_id: int, days: int = 14, limit: int
              for e in history if feedback[e["id"]] == "going"]
     busy_index = BusyIndex(busy)
 
-    features = vectorizer.get_feature_names_out()
     scored = []
     for i, e in enumerate(candidates):
         days_until = max((_parse(e["start"]) - now).total_seconds() / 86400, 0)
@@ -252,23 +253,78 @@ def recommend(conn: sqlite3.Connection, user_id: int, days: int = 14, limit: int
         if conflicts:
             score *= CONFLICT_PENALTY
 
-        reasons = _reasons(e, X[i], profile, features, liked_orgs, matched_topics) if has_profile else ["Popular soon"]
+        scored.append({
+            **e,
+            "score": round(score, 4),
+            "conflicts": conflicts,
+            "feedback": feedback.get(e["id"]),
+            "_why": (i, matched_topics, slot, slot_fit, on_list),
+        })
+
+    scored.sort(key=lambda s: s["score"], reverse=True)
+    out = _diversify(scored, limit)
+    # Explanations are the slow part per event, so only build them for what we return.
+    for s in out:
+        i, matched_topics, slot, slot_fit, on_list = s.pop("_why")
+        reasons = (_reasons(s, X[i], profile, index.features, liked_orgs, matched_topics)
+                   if has_profile else ["Popular soon"])
         if sem_labels[i]:
             reasons = [sem_labels[i], *[r for r in reasons if r != sem_labels[i]]]
         if slot and slot_fit > 0.5:
             reasons.append(f"You usually go out on {SLOT_NAMES[slot]}")
         if on_list:
             reasons = ["From your mailing lists", *reasons]
-        scored.append({
-            **e,
-            "score": round(score, 4),
-            "reasons": reasons[:4],
-            "conflicts": conflicts,
-            "feedback": feedback.get(e["id"]),
-        })
+        s["reasons"] = reasons[:4]
+    return out
 
-    scored.sort(key=lambda s: s["score"], reverse=True)
-    return _diversify(scored, limit)
+
+class TfidfIndex:
+    """TF-IDF fitted once over every event still upcoming, with each event's row precomputed."""
+
+    def __init__(self, events: list[dict]):
+        self.vectorizer = TfidfVectorizer(stop_words="english", sublinear_tf=True, ngram_range=(1, 2),
+                                          min_df=1, max_features=60000)
+        self.matrix = self.vectorizer.fit_transform([event_doc(e) for e in events] or [""])
+        self.row = {e["id"]: i for i, e in enumerate(events)}
+        self.features = self.vectorizer.get_feature_names_out()
+
+    def rows(self, events: list[dict]):
+        """Rows in the order given; events outside the index (e.g. past ones) are transformed on the fly."""
+        missing = [e for e in events if e["id"] not in self.row]
+        if not missing:
+            return self.matrix[[self.row[e["id"]] for e in events]]
+        extra = self.vectorizer.transform([event_doc(e) for e in missing])
+        extra_row = {e["id"]: i for i, e in enumerate(missing)}
+        return sp_vstack([self.matrix[self.row[e["id"]]] if e["id"] in self.row else extra[extra_row[e["id"]]]
+                          for e in events]).tocsr()
+
+
+_INDEX_CACHE: OrderedDict[str, TfidfIndex] = OrderedDict()
+_INDEX_CACHE_SIZE = 4
+_index_lock = threading.Lock()
+
+
+def tfidf_index(conn: sqlite3.Connection, since: datetime) -> TfidfIndex:
+    """Fitting TF-IDF was most of a request's cost. The corpus is every event ending after the start
+    of the day before `since`, and the cache key is a hash of exactly the text that goes into it, so an
+    ingest (or a different database, e.g. an eval copy) gets a fresh index and nothing goes stale."""
+    cutoff = db.iso(datetime.combine((since - timedelta(days=1)).date(), datetime.min.time(), since.tzinfo))
+    h = hashlib.sha1(cutoff.encode())
+    for row in conn.execute("SELECT id, title, organizer, categories, topics, substr(description, 1, 1500) "
+                            "FROM events WHERE end > ? ORDER BY id", (cutoff,)):
+        h.update("\x1f".join(str(v) for v in row).encode("utf-8", "replace"))
+        h.update(b"\x1e")
+    key = h.hexdigest()
+    with _index_lock:
+        if key in _INDEX_CACHE:
+            _INDEX_CACHE.move_to_end(key)
+            return _INDEX_CACHE[key]
+    index = TfidfIndex(_load_events(conn, "end > ? ORDER BY id", (cutoff,)))
+    with _index_lock:
+        _INDEX_CACHE[key] = index
+        while len(_INDEX_CACHE) > _INDEX_CACHE_SIZE:
+            _INDEX_CACHE.popitem(last=False)
+    return index
 
 
 def _build_profile(vectorizer, interests: str, pos: list[tuple[dict, float]], neg: list[dict]):
