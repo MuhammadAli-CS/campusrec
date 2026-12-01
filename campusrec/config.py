@@ -2,6 +2,26 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_dotenv(path: Path) -> None:
+    """KEY=value lines from a git-ignored .env file. Real environment variables win."""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if value:  # a blank template line means "not set", not "set to empty"
+            os.environ.setdefault(key, value)
+
+
+load_dotenv(ROOT / ".env")
+
 DB_PATH = Path(os.environ.get("CAMPUSREC_DB", ROOT / "data" / "campusrec.db"))
 WEB_DIR = ROOT / "web"
 
