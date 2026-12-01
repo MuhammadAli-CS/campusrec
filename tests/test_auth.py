@@ -17,6 +17,15 @@ def signup(client, email="ada@cornell.edu", password="correct horse", name="Ada"
                                                  "interests": "AI, hiking"})
 
 
+def test_app_files_are_revalidated_not_cached(client):
+    for path in ("/", "/static/app.js", "/static/styles.css"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+    etag = client.get("/static/app.js").headers["etag"]
+    assert client.get("/static/app.js", headers={"If-None-Match": etag}).status_code == 304
+    assert "cache-control" not in client.get("/api/status").headers
+
+
 def test_password_hashing_round_trip():
     h = auth.hash_password("s3cret-pass")
     assert h.startswith("scrypt$") and auth.verify_password("s3cret-pass", h)

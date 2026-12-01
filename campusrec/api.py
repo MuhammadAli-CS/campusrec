@@ -35,6 +35,17 @@ app = FastAPI(title="CampusRec", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=config.WEB_DIR), name="static")
 
 
+@app.middleware("http")
+async def revalidate_app_files(request: Request, call_next):
+    """Make browsers check for a newer page/script/stylesheet on every load, so an update never
+    shows up half-applied (new HTML with an old cached stylesheet). Unchanged files still come back
+    as a cheap 304 thanks to their ETag."""
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 def get_conn():
     conn = db.connect()
     try:
