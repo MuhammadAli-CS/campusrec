@@ -189,9 +189,10 @@
           </div>
           <div class="card">
             <h2>Calendar</h2>
-            <p class="muted">Paste your calendar's private iCal link so we can flag clashes with classes and plans.
-              Google Calendar: Settings → your calendar → <em>Integrate calendar</em> → <em>Secret address in iCal format</em>.
-              We only store start/end times and titles.</p>
+            <p class="muted">Connect your calendar so we can flag events that clash with your classes and plans.</p>
+            <div class="google-cal" id="google-cal"></div>
+            <p class="muted small-note" id="ical-intro">Or paste any calendar's private iCal link (Outlook, Apple, or Google: Settings → your calendar →
+              <em>Integrate calendar</em> → <em>Secret address in iCal format</em>). We only store start/end times and titles.</p>
             <label>iCal link <input id="cal-url" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics"></label>
             <div class="row">
               <button class="primary" id="cal-connect">Connect</button>

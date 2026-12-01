@@ -8,7 +8,7 @@ import logging
 import threading
 import time
 
-from . import config, db, digest, ingest
+from . import calendar_sync, config, db, digest, google_calendar, ingest
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,9 @@ def _loop() -> None:
                 state["last_ingest"] = db.iso(db.utcnow())
                 state["ingest_error"] = None
                 log.info("scheduled ingest: %s", result)
+                # Students' calendars change too; refresh their busy times on the same cadence.
+                log.info("calendar resync: ical %s, google %s",
+                         calendar_sync.resync_all(conn), google_calendar.sync_all(conn))
             except Exception as exc:
                 state["ingest_error"] = str(exc)
                 log.exception("scheduled ingest failed")

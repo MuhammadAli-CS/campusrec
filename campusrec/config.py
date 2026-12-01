@@ -16,6 +16,10 @@ HORIZON_DAYS = int(os.environ.get("CAMPUSREC_HORIZON_DAYS", "45"))
 # Where the app lives, for links in emails.
 APP_URL = os.environ.get("CAMPUSREC_APP_URL", "http://localhost:8000")
 
+# Google Calendar free/busy (campusrec/google_calendar.py). Leave empty to hide the option.
+GOOGLE_CLIENT_ID = os.environ.get("CAMPUSREC_GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("CAMPUSREC_GOOGLE_CLIENT_SECRET", "")
+
 # Background jobs (campusrec/scheduler.py).
 SCHEDULER_ENABLED = os.environ.get("CAMPUSREC_SCHEDULER", "on").lower() not in ("0", "off", "false")
 INGEST_EVERY_HOURS = float(os.environ.get("CAMPUSREC_INGEST_EVERY_HOURS", "3"))

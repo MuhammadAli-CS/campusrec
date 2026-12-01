@@ -66,7 +66,8 @@ def test_liked_organizer_gets_boost(conn):
 
 def test_calendar_conflict_flags_and_penalises(conn):
     e1 = ev(1, "", 5)
-    conn.execute("INSERT INTO busy VALUES (1, ?, ?, 'CS 3110 Lecture')", (e1["start"], e1["end"]))
+    conn.execute("INSERT INTO busy (user_id, start, end, summary) VALUES (1, ?, ?, 'CS 3110 Lecture')",
+                 (e1["start"], e1["end"]))
     conn.commit()
     recs = {r["id"]: r for r in recommender.recommend(conn, 1, days=7, now=NOW)}
     assert recs["t:1"]["conflicts"][0]["summary"] == "CS 3110 Lecture"

@@ -73,18 +73,20 @@ kbd {
 }
 
 /* ---------- controls ---------- */
-button {
-  font: inherit; font-size: 14px; font-weight: 550; cursor: pointer;
+button, a.btn {
+  font: inherit; font-size: 14px; font-weight: 550; cursor: pointer; text-decoration: none;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border-radius: var(--radius-sm); padding: 8px 14px; line-height: 1.2;
   border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
   transition: background .15s, border-color .15s, color .15s, transform .05s;
 }
-button:hover { background: var(--surface-2); }
-button:active { transform: translateY(1px); }
+button:hover, a.btn:hover { background: var(--surface-2); }
+button:active, a.btn:active { transform: translateY(1px); }
 button:disabled { opacity: .55; cursor: progress; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
-button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.primary, a.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
+button.primary:hover, a.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.google-cal { margin: 12px 0 16px; }
+.google-cal .small-note { margin-top: 8px; }
 button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 button.ghost:hover { background: var(--surface-2); color: var(--text); }
 button.danger { color: var(--accent); }

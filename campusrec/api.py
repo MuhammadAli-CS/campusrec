@@ -5,15 +5,18 @@ import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Literal
+from urllib.parse import urlencode
+
+import httpx
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import (auth, calendar_sync, config, db, digest, emails, embeddings, export, ingest, mailer,
-               recommender, scheduler)
+from . import (auth, calendar_sync, config, db, digest, emails, embeddings, export, google_calendar, ingest,
+               mailer, recommender, scheduler)
 from .taxonomy import TOPICS
 
 SESSION_COOKIE = "campusrec_session"
@@ -23,6 +26,7 @@ SESSION_COOKIE = "campusrec_session"
 async def lifespan(app: FastAPI):
     conn = db.connect()  # create schema
     auth.ensure_schema(conn)
+    google_calendar.ensure_schema(conn)
     conn.close()
     # Load the embedding model off the request path; first recommendation would otherwise take ~10s.
     threading.Thread(target=embeddings.available, daemon=True).start()
@@ -145,7 +149,9 @@ def _user_or_404(conn, user_id: int) -> dict:
         raise HTTPException(404, "User not found")
     user = dict(row)
     user.pop("password_hash", None)
-    user["busy_blocks"] = conn.execute("SELECT COUNT(*) FROM busy WHERE user_id = ?", (user_id,)).fetchone()[0]
+    user["busy_blocks"] = conn.execute(
+        "SELECT COUNT(*) FROM busy WHERE user_id = ? AND source = 'ical'", (user_id,)).fetchone()[0]
+    user["google"] = google_calendar.status(conn, user_id)
     user["inbox_address"] = _inbox_address(user["inbox_token"])
     user["plans_feed_url"] = f"{config.APP_URL}/api/users/{user_id}/plans.ics?key={user['inbox_token']}"
     return user
@@ -164,7 +170,8 @@ def status(conn=Depends(get_conn)):
         "SELECT source, MAX(ran_at) AS ran_at, count, error FROM ingest_runs GROUP BY source")]
     return {"upcoming_events": counts, "last_runs": runs, "semantic_matching": embeddings.available(),
             "scheduler": {**scheduler.state, "enabled": config.SCHEDULER_ENABLED},
-            "digest_email_configured": mailer.configured()}
+            "digest_email_configured": mailer.configured(),
+            "google_calendar_configured": google_calendar.configured()}
 
 
 @app.get("/api/topics")
@@ -328,6 +335,47 @@ def connect_calendar(user_id: int, body: CalendarIn, _owner=Depends(require_owne
     with conn:
         conn.execute("UPDATE users SET calendar_url = ? WHERE id = ?", (body.url, user_id))
     return {"busy_blocks": len(blocks)}
+
+
+@app.get("/api/google/connect")
+def google_connect(me=Depends(require_user), conn=Depends(get_conn)):
+    """Start Google Calendar sign-in (the browser navigates here; Google sends it back to the callback)."""
+    try:
+        return RedirectResponse(google_calendar.authorization_url(conn, me["id"]), status_code=303)
+    except google_calendar.GoogleError as exc:
+        raise HTTPException(503, str(exc))
+
+
+@app.get("/api/google/callback")
+def google_callback(state: str = "", code: str = "", error: str = "", me=Depends(current_user),
+                    conn=Depends(get_conn)):
+    def back(result: str, message: str = "") -> RedirectResponse:
+        q = urlencode({"google": result, **({"message": message} if message else {})})
+        return RedirectResponse(f"/?{q}", status_code=303)
+
+    if error:  # they clicked Cancel, or Google refused
+        return back("cancelled" if error == "access_denied" else "error", error)
+    if me is None:
+        return back("error", "Sign in to CampusRec first, then connect Google Calendar")
+    try:
+        n = google_calendar.finish(conn, me["id"], state, code)
+    except (google_calendar.GoogleError, httpx.HTTPError) as exc:
+        return back("error", str(exc))
+    return back("connected", str(n))
+
+
+@app.post("/api/google/sync")
+def google_sync(me=Depends(require_user), conn=Depends(get_conn)):
+    try:
+        return {"busy_blocks": google_calendar.sync(conn, me["id"])}
+    except (google_calendar.GoogleError, httpx.HTTPError) as exc:
+        raise HTTPException(502, str(exc))
+
+
+@app.delete("/api/google")
+def google_disconnect(me=Depends(require_user), conn=Depends(get_conn)):
+    google_calendar.disconnect(conn, me["id"])
+    return {"ok": True}
 
 
 @app.delete("/api/users/{user_id}/calendar")

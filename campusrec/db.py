@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS busy (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     start   TEXT NOT NULL,
     end     TEXT NOT NULL,
-    summary TEXT
+    summary TEXT,
+    source  TEXT DEFAULT 'ical'            -- ical | google
 );
 CREATE INDEX IF NOT EXISTS idx_busy_user ON busy(user_id, start);
 
@@ -129,6 +130,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if "topics" not in event_cols:
         conn.execute("ALTER TABLE events ADD COLUMN topics TEXT DEFAULT '[]'")
         _backfill_topics(conn)
+    if "source" not in {r[1] for r in conn.execute("PRAGMA table_info(busy)")}:
+        conn.execute("ALTER TABLE busy ADD COLUMN source TEXT DEFAULT 'ical'")
     user_cols = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     if "inbox_token" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN inbox_token TEXT")

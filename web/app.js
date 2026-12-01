@@ -424,6 +424,7 @@ function loadSettings() {
   const cal = $("#cal-status");
   cal.textContent = state.user.busy_blocks ? `Connected: ${state.user.busy_blocks} busy blocks imported.` : "No calendar connected.";
   cal.classList.toggle("ok", !!state.user.busy_blocks);
+  renderGoogleCalendar();
   renderInboxSetup();
   loadEmailLog();
   $("#set-email").value = state.user.email || "";
@@ -432,6 +433,57 @@ function loadSettings() {
   $("#digest-preview").href = `/api/users/${state.userId}/digest`;
   $("#digest-status").textContent = state.digestConfigured === false
     ? "This server can't send email yet; the preview still works." : "";
+}
+
+function renderGoogleCalendar() {
+  const box = $("#google-cal");
+  const g = state.user.google;
+  if (!state.googleConfigured && !g) {
+    box.replaceChildren(el("p", { class: "muted small-note" },
+      "Google Calendar sign-in isn't set up on this server yet; use an iCal link below."));
+    return;
+  }
+  if (!g) {
+    box.replaceChildren(
+      el("a", { class: "btn primary", href: "/api/google/connect" }, icon("cal"), "Connect Google Calendar"),
+      el("p", { class: "muted small-note" },
+        "We only ask to see when you're busy. We can't see what your events are, who's in them, or change anything."));
+    return;
+  }
+  const synced = g.last_synced_at ? fmt(g.last_synced_at, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never";
+  const busy = (st, msg) => { st.disabled = !!msg; if (msg) st.textContent = msg; };
+  const syncBtn = el("button", { type: "button", onclick: async () => {
+    busy(syncBtn, "Syncing…");
+    try {
+      const r = await api("/api/google/sync", { method: "POST" });
+      toast(`Google Calendar synced: ${r.busy_blocks} busy times.`);
+      await refreshUser();
+      loadSettings();
+    } catch (err) { toast(err.message); busy(syncBtn); syncBtn.textContent = "Sync now"; }
+  } }, "Sync now");
+  box.replaceChildren(
+    el("div", { class: "status-line" + (g.last_error ? "" : " ok") },
+      g.last_error ? `Google Calendar: ${g.last_error}` : `Google Calendar connected · ${g.busy_blocks} busy times · synced ${synced}`),
+    el("div", { class: "row" }, syncBtn,
+      el("button", { class: "ghost", type: "button", onclick: async () => {
+        await api("/api/google", { method: "DELETE" });
+        toast("Google Calendar disconnected.");
+        await refreshUser();
+        loadSettings();
+      } }, "Disconnect")));
+}
+
+// Back from Google's consent screen: /?google=connected|cancelled|error&message=...
+async function handleGoogleReturn() {
+  const q = new URLSearchParams(location.search);
+  const result = q.get("google");
+  if (!result) return;
+  history.replaceState(null, "", "/");
+  await state.statusReady;
+  const msg = q.get("message") || "";
+  toast(result === "connected" ? `Google Calendar connected: ${msg} busy times imported.`
+    : result === "cancelled" ? "Google Calendar wasn't connected." : `Couldn't connect Google Calendar: ${msg}`);
+  showTab("settings");
 }
 
 function renderInboxSetup() {
@@ -472,6 +524,7 @@ async function loadStatus() {
   try {
     const s = await api("/api/status");
     state.digestConfigured = s.digest_email_configured;
+    state.googleConfigured = s.google_calendar_configured;
     const total = Object.values(s.upcoming_events).reduce((a, b) => a + b, 0);
     const last = s.last_runs.map((r) => r.ran_at).sort().pop();
     $("#status").textContent = total
@@ -513,11 +566,11 @@ function greeting() {
 }
 
 async function start() {
-  loadStatus();
+  state.statusReady = loadStatus();
   try { state.user = await api("/api/auth/me"); } catch { state.user = null; }
   state.userId = state.user ? state.user.id : null;
   const sharedEvent = new URLSearchParams(location.search).get("event");
-  if (state.userId) { openApp(); if (sharedEvent) openSharedEvent(sharedEvent); return; }
+  if (state.userId) { openApp(); handleGoogleReturn(); if (sharedEvent) openSharedEvent(sharedEvent); return; }
   if (sharedEvent) openSharedEvent(sharedEvent);
 
   const selected = new Set();
