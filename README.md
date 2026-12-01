@@ -228,6 +228,19 @@ works for one hour; using it signs out every existing session. The response is t
 or not the email has an account. Needs outgoing mail (`campusrec/mailer.py`): the `CAMPUSREC_SMTP_*`
 settings, or `CAMPUSREC_MAIL_OUTBOX=<dir>` during development to write emails to disk instead of sending.
 
+## Deploying and measuring
+
+[`deploy/DEPLOY.md`](deploy/DEPLOY.md) covers two routes: Fly.io (`deploy/fly.toml`), or any small
+VM with Docker and Caddy for automatic HTTPS (`deploy/docker-compose.yml`). Either way it's one
+always-on machine with a persistent disk. The container fixes the data volume's ownership on
+start, then runs as a non-root user.
+
+`python -m campusrec.metrics` (or `/api/admin/stats` for `CAMPUSREC_ADMIN_EMAILS`) reports users,
+weekly and monthly actives, returning users, recommendations served, saves and RSVPs, calendar
+connections, and Sunday-email opens and clicks. Email links are HMAC-signed, so the click counter can't be
+used as an open redirect. `/privacy` tells users what's stored, and Profile → Account deletes everything,
+including events from their forwarded emails, which would otherwise become public.
+
 ## Not production-ready yet
 
 - **Digest email** needs an SMTP account; until then only the preview works.

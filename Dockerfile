@@ -23,12 +23,17 @@ RUN pip install -r requirements.txt \
 COPY campusrec ./campusrec
 COPY web ./web
 COPY evals/personas.json ./evals/personas.json
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-RUN useradd --create-home --uid 10001 app && mkdir -p /app/data && chown -R app /app
-USER app
+# The entrypoint starts as root only to fix the data volume's ownership, then runs the server as `app`.
+RUN useradd --create-home --uid 10001 app && mkdir -p /app/data && chown -R app /app \
+ && sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh && chmod +x /usr/local/bin/docker-entrypoint.sh
 ENV CAMPUSREC_EMBEDDINGS=${WITH_EMBEDDINGS}
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/status', timeout=4)"
-CMD ["python", "-m", "uvicorn", "campusrec.api:app", "--host", "0.0.0.0", "--port", "8000"]
+ENTRYPOINT ["docker-entrypoint.sh"]
+# --proxy-headers: behind Caddy or Fly's proxy, trust X-Forwarded-* so redirects keep https.
+CMD ["python", "-m", "uvicorn", "campusrec.api:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]

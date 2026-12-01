@@ -1,0 +1,32 @@
+# Run CampusRec on any small Linux VM (DigitalOcean, Oracle Cloud, Azure, ...), with automatic HTTPS.
+# See deploy/DEPLOY.md. From the repo root on the server:
+#   cp .env.example .env   # fill it in, including CAMPUSREC_DOMAIN
+#   docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
+services:
+  app:
+    build:
+      context: ..
+      args:
+        WITH_EMBEDDINGS: "0"     # TF-IDF + topics only: fits a 1 GB machine. Set to 1 on 2 GB+.
+    env_file: ../.env
+    volumes:
+      - campusrec-data:/app/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CAMPUSREC_DOMAIN: ${CAMPUSREC_DOMAIN:?set CAMPUSREC_DOMAIN in .env, e.g. campusrec.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data           # keeps the HTTPS certificate across restarts
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  campusrec-data:
+  caddy-data:

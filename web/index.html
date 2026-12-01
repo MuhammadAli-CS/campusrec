@@ -74,6 +74,7 @@
             <button class="btn primary wide" type="submit">Show my events</button>
           </form>
           <p class="switch-auth">Already have an account? <a href="#" id="show-login">Sign in</a></p>
+          <p class="switch-auth"><a href="/privacy">What we store about you</a></p>
         </section>
 
         <section id="login" hidden>
@@ -252,9 +253,23 @@
               <button class="link-btn danger" id="signout">Sign out</button>
             </div>
             <p class="note" id="status"></p>
+            <details class="more" id="delete-details">
+              <summary>Delete my account</summary>
+              <p class="muted">This removes your account, interests, saved events, calendar connection, forwarded emails and
+                usage records right away. It can't be undone.</p>
+              <form id="delete-form" class="row-form">
+                <label>Your password <input id="delete-password" type="password" autocomplete="current-password" required></label>
+                <button class="btn danger" type="submit">Delete my account</button>
+              </form>
+            </details>
           </section>
         </div>
       </section>
+
+      <footer class="site-foot">
+        <a href="/privacy">Privacy</a>
+        <a href="https://github.com/MuhammadAli-CS/campusrec" target="_blank" rel="noopener">Source code</a>
+      </footer>
     </div>
   </main>
 

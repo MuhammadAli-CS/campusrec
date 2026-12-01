@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy · CampusRec</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>CampusRec<span class="brand-sub">at Cornell</span></a>
+  </div></header>
+  <main class="prose">
+    <h1 class="display">Privacy</h1>
+    <p class="lede">CampusRec is a student project that recommends Cornell events. This page says what it keeps about you, why, and how to remove it.</p>
+
+    <h2>What we store</h2>
+    <ul>
+      <li><strong>Your account:</strong> your email, first name if you give one, and your password, stored only as a salted scrypt hash.</li>
+      <li><strong>Your interests and choices:</strong> what you said you're into, and which events you save, mark as going or hide. This is what your recommendations are built from.</li>
+      <li><strong>Your calendar, if you connect it.</strong> With Google Calendar we ask only for free/busy access, so we see <em>when</em> you're busy and never what your events are, who's in them, or anything else in your Google account. With an iCal link or file we keep each event's start time, end time and title. We use these only to warn you about clashes.</li>
+      <li><strong>Club emails you forward or paste.</strong> We read them to find events, keep the events and the email's subject, and show those events only to you. If an AI model is used to read them, the email text is sent to Anthropic's API for that purpose only.</li>
+      <li><strong>Basic usage:</strong> which days you visited, how many recommendations you were shown, and how many searches you ran, so we know whether the project helps anyone.</li>
+      <li><strong>The Sunday email, if you turn it on:</strong> it includes a tiny image and tracked links so we can count opens and clicks. Nothing else is tracked.</li>
+    </ul>
+
+    <h2>What we don't do</h2>
+    <ul>
+      <li>We don't sell or share your data, show ads, or use third-party analytics.</li>
+      <li>Events come from public sources: the Cornell events calendar and CampusGroups' public feed. We never ask for your NetID or Cornell password.</li>
+    </ul>
+
+    <h2>Removing your data</h2>
+    <ul>
+      <li>Disconnect Google Calendar or your iCal link any time under <a href="/">Profile</a>. Disconnecting Google also revokes our access on Google's side.</li>
+      <li><strong>Delete your account</strong> under Profile → Account. It removes your account, interests, choices, calendar data, forwarded emails and the events found in them, and usage records, straight away.</li>
+    </ul>
+
+    <p class="muted">Questions? Open an issue on the project's <a href="https://github.com/MuhammadAli-CS/campusrec">GitHub page</a>.</p>
+  </main>
+</body>
+</html>

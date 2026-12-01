@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import (auth, calendar_sync, config, db, digest, emails, embeddings, export, google_calendar, ingest,
-               mailer, recommender, scheduler)
+               mailer, metrics, recommender, scheduler)
 from .taxonomy import TOPICS
 
 SESSION_COOKIE = "campusrec_session"
@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
     conn = db.connect()  # create schema
     auth.ensure_schema(conn)
     google_calendar.ensure_schema(conn)
+    metrics.ensure_schema(conn)
     conn.close()
     # Load the embedding model off the request path; first recommendation would otherwise take ~10s.
     threading.Thread(target=embeddings.available, daemon=True).start()
@@ -162,6 +163,35 @@ def index():
     return FileResponse(config.WEB_DIR / "index.html")
 
 
+@app.get("/privacy")
+def privacy():
+    return FileResponse(config.WEB_DIR / "privacy.html")
+
+
+# A transparent 1x1 GIF.
+PIXEL = bytes.fromhex("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b")
+
+
+@app.get("/d/{token}/o.gif")
+def digest_opened(token: str, conn=Depends(get_conn)):
+    metrics.record_open(conn, token)
+    return Response(PIXEL, media_type="image/gif", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/d/{token}/c")
+def digest_clicked(token: str, u: str = "", s: str = "", conn=Depends(get_conn)):
+    target = metrics.record_click(conn, token, u, s)
+    # An unsigned or altered link goes home instead, so this can't be used to redirect people anywhere.
+    return RedirectResponse(target or "/", status_code=302)
+
+
+@app.get("/api/admin/stats")
+def admin_stats(me=Depends(require_user), conn=Depends(get_conn)):
+    if (me["email"] or "").lower() not in config.ADMIN_EMAILS:
+        raise HTTPException(403, "Admins only")
+    return metrics.report(conn)
+
+
 @app.get("/api/status")
 def status(conn=Depends(get_conn)):
     counts = {r["source"]: r["n"] for r in conn.execute(
@@ -227,6 +257,8 @@ def search_events(q: str = "", days: int = 14, limit: int = 50, me=Depends(curre
         params += [f"%{term}%"] * 4
     sql += " ORDER BY start LIMIT ?"
     params.append(min(limit, 200))
+    if me and q.strip():
+        metrics.bump(conn, me["id"], "search")
     return _with_calendar_links([db.row_to_event(r) for r in conn.execute(sql, params)])
 
 
@@ -259,7 +291,10 @@ def logout(request: Request, response: Response, conn=Depends(get_conn)):
 
 @app.get("/api/auth/me")
 def me(me=Depends(current_user), conn=Depends(get_conn)):
-    return _user_or_404(conn, me["id"]) if me else None
+    if me is None:
+        return None
+    metrics.visit(conn, me["id"])  # every page load asks this first, so it doubles as "active today"
+    return _user_or_404(conn, me["id"])
 
 
 @app.post("/api/auth/forgot")
@@ -296,6 +331,20 @@ def change_password(body: PasswordIn, response: Response, me=Depends(require_use
     except auth.AuthError as exc:
         raise HTTPException(400, str(exc))
     _set_session_cookie(response, auth.create_session(conn, me["id"]))  # keep this device signed in
+    return {"ok": True}
+
+
+class DeleteIn(BaseModel):
+    password: str = Field(max_length=200)
+
+
+@app.post("/api/auth/delete")
+def delete_account(body: DeleteIn, response: Response, me=Depends(require_user), conn=Depends(get_conn)):
+    """Deletes the account and everything in it. Asks for the password so a borrowed laptop can't do it."""
+    if not auth.verify_password(body.password, me["password_hash"]):
+        raise HTTPException(400, "That password isn't right")
+    auth.delete_account(conn, me["id"])
+    response.delete_cookie(SESSION_COOKIE, path="/")
     return {"ok": True}
 
 
@@ -403,6 +452,7 @@ def recommendations(user_id: int, days: int = 14, limit: int = 30, include_priva
                                  limit=max(1, min(limit, 100)), include_private=include_private,
                                  topics=[t for t in topics if t in TOPICS] or None,
                                  when=when, free_only=free)
+    metrics.bump(conn, user_id, "recs_served", len(recs))
     return _with_calendar_links(recs)
 
 

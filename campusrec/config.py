@@ -34,7 +34,10 @@ CAMPUSGROUPS_ICS = "https://cornell.campusgroups.com/ical/cornell/ical_cornell.i
 HORIZON_DAYS = int(os.environ.get("CAMPUSREC_HORIZON_DAYS", "45"))
 
 # Where the app lives, for links in emails.
-APP_URL = os.environ.get("CAMPUSREC_APP_URL", "http://localhost:8000")
+APP_URL = os.environ.get("CAMPUSREC_APP_URL", "http://localhost:8000").rstrip("/")
+
+# Accounts allowed to see the usage report at /api/admin/stats (comma-separated emails).
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("CAMPUSREC_ADMIN_EMAILS", "").split(",") if e.strip()}
 
 # Google Calendar free/busy (campusrec/google_calendar.py). Leave empty to hide the option.
 GOOGLE_CLIENT_ID = os.environ.get("CAMPUSREC_GOOGLE_CLIENT_ID", "")

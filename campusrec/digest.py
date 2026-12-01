@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Environment, select_autoescape
 
-from . import config, db, export, mailer, recommender
+from . import config, db, export, mailer, metrics, recommender
 
 log = logging.getLogger(__name__)
 
@@ -50,8 +50,9 @@ TEMPLATE = """\
 
   <p style="font-size:12px;color:#6b6560;margin-top:28px">
     You get this every week because you turned on the digest in CampusRec.
-    <a href="{{ app_url }}" style="color:#6b6560">Open CampusRec</a> to change your interests or turn it off.
+    <a href="{{ link(app_url) }}" style="color:#6b6560">Open CampusRec</a> to change your interests or turn it off.
   </p>
+  {% if pixel %}<img src="{{ pixel }}" width="1" height="1" alt="" style="display:block;border:0">{% endif %}
 </div>
 </body></html>
 """
@@ -60,11 +61,11 @@ CARD = """\
 {% macro card(e, going) -%}
 <div style="background:#fff;border:1px solid #e4e0db;border-radius:12px;padding:14px;margin-bottom:10px{% if e.conflicts %};border-color:#9a5b00{% endif %}">
   <div style="font-size:12px;color:#6b6560">{{ e.when }}</div>
-  <div style="font-size:16px;font-weight:650;margin:2px 0"><a href="{{ e.url or app_url }}" style="color:#1d1b19;text-decoration:none">{{ e.title }}</a></div>
+  <div style="font-size:16px;font-weight:650;margin:2px 0"><a href="{{ link(e.url or app_url) }}" style="color:#1d1b19;text-decoration:none">{{ e.title }}</a></div>
   <div style="font-size:13px;color:#6b6560">{{ [e.organizer, e.location] | select | join(' · ') }}</div>
   {% if e.reasons and not going %}<div style="font-size:12px;color:#1f7a4d;margin-top:6px">{{ e.reasons[:2] | join(' · ') }}</div>{% endif %}
   {% if e.conflicts %}<div style="font-size:12px;color:#9a5b00;margin-top:6px">Clashes with {{ e.conflicts[0].summary }}</div>{% endif %}
-  <div style="margin-top:8px;font-size:12px"><a href="{{ e.google_calendar_url }}" style="color:#b31b1b">Add to Google Calendar</a></div>
+  <div style="margin-top:8px;font-size:12px"><a href="{{ link(e.google_calendar_url) }}" style="color:#b31b1b">Add to Google Calendar</a></div>
 </div>
 {%- endmacro %}
 """
@@ -81,8 +82,9 @@ def _when(e: dict, tz: ZoneInfo) -> str:
     return f"{start:%a %b %d · %I:%M %p} – {end:%I:%M %p}".replace(" 0", " ")
 
 
-def build(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) -> dict:
-    """Returns {"subject", "html", "picks", "plans"} for one student's coming week."""
+def build(conn: sqlite3.Connection, user_id: int, now: datetime | None = None, token: str | None = None) -> dict:
+    """Returns {"subject", "html", "picks", "plans"} for one student's coming week. With a `token`
+    (a sent email), links are wrapped to count clicks and a pixel counts opens; previews have neither."""
     now = now or db.utcnow()
     tz = ZoneInfo(config.CAMPUS_TZ)
     user = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -99,8 +101,10 @@ def build(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) -
     first = (user["name"] or "there").split()[0]
     title = f"Your week at Cornell, {first}"
     local = now.astimezone(tz)
+    link = (lambda url: metrics.tracked_link(conn, token, url)) if token else (lambda url: url)
     html = _template.render(title=title, picks=picks, plans=plans, app_url=config.APP_URL,
-                            week_label=f"Week of {local:%b %d}")
+                            week_label=f"Week of {local:%b %d}", link=link,
+                            pixel=metrics.open_pixel_url(token) if token else None)
     subject = f"{title}: {picks[0]['title']}" if picks else title
     if len(subject) > 90:
         subject = subject[:87] + "…"
@@ -113,12 +117,14 @@ def send(conn: sqlite3.Connection, user_id: int, now: datetime | None = None) ->
         raise KeyError(user_id)
     if not user["email"]:
         raise ValueError("User has no email address")
-    d = build(conn, user_id, now)
+    metrics.ensure_schema(conn)
+    token = metrics.new_digest_token()
+    d = build(conn, user_id, now, token=token)
     mailer.send_email(user["email"], d["subject"], d["html"],
                       "Your weekly CampusRec digest. Open this email in an HTML mail client.")
     with conn:
-        conn.execute("INSERT INTO digests (user_id, sent_at, picks) VALUES (?, ?, ?)",
-                     (user_id, db.iso(now or db.utcnow()), len(d["picks"])))
+        conn.execute("INSERT INTO digests (user_id, sent_at, picks, token) VALUES (?, ?, ?, ?)",
+                     (user_id, db.iso(now or db.utcnow()), len(d["picks"]), token))
     return {"to": user["email"], "subject": d["subject"], "picks": len(d["picks"])}
 
 

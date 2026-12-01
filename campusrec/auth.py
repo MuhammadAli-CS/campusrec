@@ -170,6 +170,26 @@ def reset_password(conn: sqlite3.Connection, token: str, new: str) -> int:
     return row["user_id"]
 
 
+# ---------------------------------------------------------------- deleting an account
+
+def delete_account(conn: sqlite3.Connection, user_id: int) -> None:
+    """Remove the user and everything that's theirs. Most tables cascade; the special case is events
+    pulled from emails they forwarded. Those are shown only to their recipients, and an email event
+    with no recipients counts as public, so it has to go rather than quietly become visible to everyone."""
+    from . import google_calendar  # local import: google_calendar doesn't need auth
+
+    google_calendar.disconnect(conn, user_id)  # also revokes access at Google
+    with conn:
+        conn.execute(
+            "DELETE FROM events WHERE source = 'email' "
+            "AND id IN (SELECT event_id FROM event_recipients WHERE user_id = ?) "
+            "AND id NOT IN (SELECT event_id FROM event_recipients WHERE user_id != ?)", (user_id, user_id))
+        conn.execute("DELETE FROM email_messages WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))  # cascades to feedback, busy, sessions, ...
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'event_vectors'").fetchone():
+            conn.execute("DELETE FROM event_vectors WHERE event_id NOT IN (SELECT id FROM events)")
+
+
 # ---------------------------------------------------------------- sessions
 
 def _token_hash(token: str) -> str:

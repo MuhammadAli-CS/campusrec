@@ -926,6 +926,15 @@ $("#signout").addEventListener("click", async () => {
   location.reload();
 });
 
+$("#delete-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  if (!confirm("Delete your CampusRec account and everything in it? This can't be undone.")) return;
+  try {
+    await api("/api/auth/delete", { method: "POST", body: { password: $("#delete-password").value } });
+    location.href = "/";
+  } catch (err) { toast(err.message); }
+});
+
 $("#password-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   try {
