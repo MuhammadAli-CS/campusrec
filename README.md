@@ -108,11 +108,16 @@ web workers; then run `python -m campusrec.ingest` and `python -m campusrec.dige
 
 ## The web app (`web/`)
 
-Laid out like a printed events listing: warm paper background, serif headings, one accent colour.
+Cool Ithaca-stone palette, slate ink, Cornell red only for picks and main actions, one typeface
+(Atkinson Hyperlegible Next, built for legibility). The one bold element is the week strip.
 
+- **Your week**: seven columns from 8 AM to midnight showing your calendar's busy time (hatched)
+  and where the recommended events fall (picks solid, others faint, clashes amber). Tap a day to jump to it.
+  Fed by `GET /api/users/{id}/busy`.
 - **For you**: *Top picks* (the best 5, ranked) followed by *Also worth a look*, the rest of the
-  ranked set as a day-by-day agenda, with long-running exhibits gathered under *Exhibits & all-day*.
-  Each row shows the time, title, place · host and one plain-English reason ("You're into hiking",
+  ranked set laid out like a planner (date in the left gutter, that day's events beside it), with
+  long-running exhibits gathered under *Exhibits and all-day events*.
+  Each row shows the time, title, "place, hosted by club" and one plain-English reason ("You said you're into hiking",
   "From a club email you get", "Overlaps your calendar (2–3 PM)"). One *When* menu and a *Filters*
   panel (free only, hide clashes, topics) replace the old switches and chips.
   The API takes the same filters: `/api/users/{id}/recommendations?when=weekend&free=true`.
